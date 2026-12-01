@@ -155,9 +155,16 @@ function cloudAuthAfter() {
       return;
     }
     if (existing?.confirmed) { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите с паролем.'; return; }
+    if (existing && codeWait()) {
+      verificationEmail = email;
+      verificationRole = chosenRole;
+      location.hash = '#/verify';
+      return;
+    }
     if (await Cloud.signUp(name, email, data.get('pass'), chosenRole)) { goToCabinet(chosenRole); return; }
     verificationEmail = email;
     verificationRole = chosenRole;
+    markCodeSent();
     location.hash = '#/verify';
   });
   bind('#verify-form', '#verify-message', async data => {
@@ -169,17 +176,32 @@ function cloudAuthAfter() {
   const resend = $('#resend-code');
   const code = $('#verify-code');
   if (code) code.oninput = () => { code.value = code.value.replace(/[^0-9]/g, ''); };
+  const resendLabel = resend?.textContent;
+  const cooldown = () => {
+    clearInterval(cooldown.t);
+    const tick = () => {
+      if (!resend.isConnected) { clearInterval(cooldown.t); return; }
+      const left = codeWait();
+      resend.disabled = left > 0;
+      resend.textContent = left > 0 ? `Новый код через ${left} с` : resendLabel;
+      if (!left) clearInterval(cooldown.t);
+    };
+    tick();
+    cooldown.t = setInterval(tick, 1000);
+  };
+  if (resend) cooldown();
   if (resend) resend.onclick = async () => {
     const email = $('#verify-email'), status = $('#verify-message');
-    if (!email.reportValidity() || resend.disabled) return;
+    if (!email.reportValidity() || resend.disabled || codeWait()) return;
     resend.disabled = true;
     try {
       await Cloud.resendSignup(email.value.trim());
+      markCodeSent();
       code.value = '';
       code.focus();
       status.textContent = 'Если регистрация ждёт подтверждения, на почту отправлен новый код.';
     } catch (error) { status.textContent = cloudError(error); }
-    finally { resend.disabled = false; }
+    finally { cooldown(); }
   };
   bind('#recover-form', '#recover-message', async (data, status) => {
     if (cloudRecovery) {
@@ -196,6 +218,13 @@ function cloudAuthAfter() {
 
 let cloudRecovery = false;
 let cloudReady = !LL_CLOUD;
+const CODE_KEY = 'levelline:code-sent';
+function markCodeSent() { try { localStorage.setItem(CODE_KEY, String(Date.now())); } catch {} }
+function codeWait() {
+  let at = 0;
+  try { at = Number(localStorage.getItem(CODE_KEY)) || 0; } catch {}
+  return Math.max(0, Math.ceil((at + 60000 - Date.now()) / 1000));
+}
 const roleName = role => role === 'teacher' ? 'учитель' : 'ученик';
 function goToCabinet() {
   location.hash = me()?.role === 'teacher' ? '#/t/home' : '#/s/home';
