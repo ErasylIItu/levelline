@@ -150,7 +150,7 @@ function cloudAuthAfter() {
     const email = data.get('email').trim();
     const chosenRole = AUI.role;
     const existing = await Cloud.emailRole(email);
-    if (existing && existing.role !== chosenRole) {
+    if (existing?.confirmed && existing.role !== chosenRole) {
       status.textContent = `Эта почта уже зарегистрирована как ${roleName(existing.role)}. На одну почту можно создать только один аккаунт. Войдите или укажите другую почту.`;
       return;
     }
@@ -161,7 +161,7 @@ function cloudAuthAfter() {
     location.hash = '#/verify';
   });
   bind('#verify-form', '#verify-message', async data => {
-    await Cloud.verifySignup(data.get('email').trim(), data.get('code'));
+    await Cloud.verifySignup(data.get('email').trim(), data.get('code'), verificationRole);
     verificationEmail = '';
     goToCabinet(verificationRole);
     verificationRole = null;

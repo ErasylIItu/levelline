@@ -200,7 +200,7 @@ async function openCloud() {
       if (session) await refresh();
       return Boolean(session);
     },
-    async verifySignup(email, token) {
+    async verifySignup(email, token, role = null) {
       const matchesSession = async () => {
         const { session } = value(await client.auth.getSession());
         return session?.user.email?.toLowerCase() === email.toLowerCase();
@@ -209,6 +209,7 @@ async function openCloud() {
         const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
         if (error && (error.code !== 'otp_expired' || !await matchesSession())) throw error;
       }
+      if (role === 'teacher' || role === 'student') value(await client.auth.updateUser({ data: { requested_role: role } }));
       await refresh();
     },
     async resendSignup(email) {
