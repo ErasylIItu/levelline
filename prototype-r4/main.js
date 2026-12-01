@@ -1,0 +1,367 @@
+'use strict';
+/* =========================================================
+   Router, shell, auth pages, event dispatch, cross-tab sync
+   ========================================================= */
+function route() {
+  const h = location.hash.replace(/^#/, '') || '/';
+  const [p, qs] = h.split('?');
+  const q = Object.fromEntries(new URLSearchParams(qs || ''));
+  return { parts: p.split('/').filter(Boolean), q, path: p };
+}
+const NAV = {
+  teacher: [['#/t/home', 'dash', 'Кабинет', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'book', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], '-', ['#/settings', 'gear', 'Настройки', 'settings']],
+  student: [['#/s/home', 'dash', 'Кабинет', 's/home|s/lesson'], ['#/s/words', 'translate', 'Мои слова', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], '-', ['#/settings', 'gear', 'Настройки', 'settings']],
+};
+function navCount(n) {
+  const u = me();
+  if (u.role === 'teacher' && n[0] === '#/t/home') return pendingAnswers(u).length;
+  if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
+  return 0;
+}
+const compactMenu = matchMedia('(max-width:960px)');
+function sidebarExpanded() {
+  return compactMenu.matches ? document.body.classList.contains('menu-open') : !document.body.classList.contains('menu-collapsed');
+}
+function syncSidebar() {
+  const expanded = sidebarExpanded();
+  const toggle = $('.burger');
+  const sidebar = $('#main-sidebar');
+  if (!toggle || !sidebar) return;
+  if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
+  sidebar.inert = !expanded;
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.setAttribute('aria-label', expanded ? 'Свернуть меню' : 'Открыть меню');
+}
+compactMenu.addEventListener('change', syncSidebar);
+function shell(content, opts = {}) {
+  const u = me(), r = route(), path = r.parts.join('/');
+  const unread = (S.notifications[u.id] || []).filter(n => !n.read).length;
+  const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  const nav = NAV[u.role].map(n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = n[3].split('|').some(p => path.startsWith(p)); const cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых">${cnt}</span>` : ''}</a>`; }).join('');
+  const expanded = sidebarExpanded();
+  return `<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button>${logo()}<span class="grow"></span>
+    <span class="top-role">${u.role === 'teacher' ? 'Кабинет учителя' : 'Кабинет ученика'}</span>
+    <button class="btn icon ghost" data-act="theme-cycle" aria-label="${dark ? 'Светлая тема' : 'Тёмная тема'}" title="${dark ? 'Светлая тема' : 'Тёмная тема'}">${I(dark ? 'sun' : 'moon')}</button>
+    <button class="btn icon ghost" data-act="bell" aria-label="Уведомления${unread ? `, новых: ${unread}` : ''}" title="Уведомления" style="position:relative">${I('bell')}${unread ? `<span style="position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--rose);box-shadow:0 0 0 2px var(--surface)"></span>` : ''}</button>
+    <a href="#/settings" aria-label="Профиль" title="${esc(u.name)}" style="margin-left:4px">${avatar(u, 'sm')}</a></header>
+  <div class="scrim" data-act="menu"></div>
+  <aside class="side" id="main-sidebar" aria-label="Главное меню" ${expanded ? '' : 'inert'}><div class="side-label">${u.role === 'teacher' ? 'Преподавание' : 'Обучение'}</div>${nav}<div class="side-foot"><div class="me-card">${avatar(u)}<div class="grow" style="min-width:0"><div class="b small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</div><div class="xs muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.email)}</div></div><button class="btn icon sm ghost" data-act="logout" aria-label="Выйти" title="Выйти">${I('logout')}</button></div></div></aside>
+  <main class="main" id="main"><div class="page ${opts.wide ? 'wide' : ''}">${content}</div></main>
+  <nav class="bottom-nav" aria-label="Нижнее меню">${NAV[u.role].filter(n => n !== '-').map(n => { const on = n[3].split('|').some(p => path.startsWith(p)); const cnt = navCount(n); return `<a class="${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`; }).join('')}</nav>`;
+}
+
+/* ---------- auth pages ---------- */
+const AUI = { role: 'student', loginRole: null };
+let verificationEmail = '';
+let verificationRole = null;
+function authRolePicker(mode) {
+  const key = mode === 'login' ? 'loginRole' : 'role';
+  const items = [
+    ['teacher', 'cap', 'Учитель', 'Создаю уроки и веду классы'],
+    ['student', 'user', 'Ученик', 'Учусь и выполняю задания'],
+  ];
+  return `<div class="role-pick mt-l" data-role-mode="${mode}" role="radiogroup" aria-label="${mode === 'login' ? 'Выберите кабинет' : 'Кто вы'}">${items.map(([role, icon, title, description]) =>
+    `<button type="button" class="${AUI[key] === role ? 'on' : ''}" data-act="role" data-r="${role}" role="radio" aria-checked="${AUI[key] === role}">${I(icon, 's20')}<span class="b">${title}</span><span class="small muted">${description}</span></button>`
+  ).join('')}</div>`;
+}
+function registrationRoleHint() {
+  return AUI.role === 'teacher'
+    ? 'После подтверждения почты сразу откроется кабинет учителя.'
+    : 'После регистрации преподаватель сможет добавить вас в класс по email.';
+}
+function viewAuth(mode) {
+  const art = `<div class="auth-art">${logo()}
+    <svg class="auth-route" viewBox="0 0 520 300" aria-hidden="true" focusable="false">
+      <path class="route-grid" d="M0 60h520M0 120h520M0 180h520M0 240h520M65 0v300M130 0v300M195 0v300M260 0v300M325 0v300M390 0v300M455 0v300"/>
+      <path class="route-glow" d="M35 246h145a16 16 0 0 0 16-16v-60a16 16 0 0 1 16-16h109a16 16 0 0 0 16-16V75a16 16 0 0 1 16-16h104"/>
+      <path class="route-line" d="M35 246h145a16 16 0 0 0 16-16v-60a16 16 0 0 1 16-16h109a16 16 0 0 0 16-16V75a16 16 0 0 1 16-16h104"/>
+      <circle class="route-stop" cx="35" cy="246" r="7"/><circle class="route-stop" cx="264" cy="154" r="7"/>
+      <circle class="route-end-halo" cx="457" cy="59" r="17"/><circle class="route-end" cx="457" cy="59" r="8"/>
+    </svg></div>`;
+  const form = mode === 'login'
+    ? `<div class="auth-box"><h1>Вход</h1><p class="muted mt-s">Рады видеть вас снова.</p>${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">Электронная почта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" required autofocus></div><div class="field"><label class="label" for="lf-p">Пароль</label><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" required><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block">Войти</button></form>
+      <p class="center mt small muted">Нет аккаунта? <a class="b" style="color:var(--brand-ink)" href="#/register">Зарегистрироваться</a></p>
+      ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Забыли пароль?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('cap', 's16')} Учитель</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Ученик</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте учителя и ученика в двух вкладках: изменения видны сразу.</p>`}</div>`
+    : mode === 'verify'
+    ? `<div class="auth-box"><h1>Подтвердите почту</h1><p class="muted mt-s">Введите код из последнего письма Level Line. Код можно использовать один раз.</p>
+      <form id="verify-form" class="mt-l"><div class="field"><label class="label" for="verify-email">Электронная почта</label><input class="input" id="verify-email" name="email" type="email" autocomplete="email" value="${esc(verificationEmail)}" required></div>
+      <div class="field"><label class="label" for="verify-code">Код из письма</label><input class="input" id="verify-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required autofocus></div>
+      <p class="hint mb" id="verify-message" role="status"></p><button class="btn primary block" type="submit">Подтвердить почту</button><button class="btn ghost block mt-s" type="button" id="resend-code">Отправить код ещё раз</button></form>
+      <p class="center mt small"><a href="#/login">Войти с паролем</a></p><p class="center mt-s small"><a href="#/register">К регистрации</a></p></div>`
+    : mode === 'recover' || mode === 'new-password'
+    ? `<div class="auth-box"><h1>${mode === 'recover' ? 'Восстановление пароля' : 'Новый пароль'}</h1><form id="recover-form" class="mt-l"><div class="field"><label class="label">${mode === 'recover' ? 'Электронная почта<input class="input" name="email" type="email" autocomplete="email" required>' : 'Пароль<input class="input" name="pass" type="password" minlength="8" autocomplete="new-password" required>'}</label></div><p id="recover-message" class="hint" aria-live="polite"></p><button class="btn primary block">${mode === 'recover' ? 'Отправить ссылку' : 'Сохранить пароль'}</button></form><p class="center mt small"><a href="#/login">Ко входу</a></p></div>`
+    : `<div class="auth-box"><h1>Регистрация</h1><p class="muted mt-s" id="registration-role-hint" aria-live="polite">${LL_CLOUD ? registrationRoleHint() : 'Создайте аккаунт за минуту.'}</p>${authRolePicker('register')}
+      <form id="rf" novalidate><div class="field"><label class="label" for="rf-n">Имя</label><input class="input" id="rf-n" name="name" required autofocus autocomplete="name"></div><div class="field"><label class="label" for="rf-e">Электронная почта</label><input class="input" id="rf-e" name="email" type="email" autocomplete="username" required></div><div class="field"><label class="label" for="rf-p">Пароль</label><input class="input" id="rf-p" name="pass" type="password" minlength="6" autocomplete="new-password" required><div class="hint">Минимум 6 символов</div></div><div class="hint mb" id="rf-err" role="alert" style="color:var(--bad)"></div><button class="btn primary block">Создать аккаунт</button></form>
+      <p class="center mt small muted">Уже есть аккаунт? <a class="b" style="color:var(--brand-ink)" href="#/login">Войти</a></p></div>`;
+  return `<div class="auth">${art}<div class="auth-form">${form}</div></div>`;
+}
+function authAfter() {
+  if (LL_CLOUD) { cloudAuthAfter(); return; }
+  const lf = $('#lf'); if (lf) lf.onsubmit = e => { e.preventDefault(); const err = $('#lf-err'); if (!lf.email.value.trim() || !lf.pass.value) { err.textContent = 'Введите почту и пароль'; return; } const u = login(lf.email.value, lf.pass.value); if (!u) { err.textContent = 'Неверная почта или пароль'; lf.pass.select(); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; };
+  const rf = $('#rf'); if (rf) rf.onsubmit = e => {
+    e.preventDefault(); const err = $('#rf-err'); const email = rf.email.value.trim();
+    if (!rf.name.value.trim()) { err.textContent = 'Укажите имя'; rf.name.focus(); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Проверьте адрес почты'; rf.email.focus(); return; }
+    if (rf.pass.value.length < 6) { err.textContent = 'Пароль — минимум 6 символов'; rf.pass.focus(); return; }
+    if (S.users.some(x => norm(x.email) === norm(email))) { err.textContent = 'Такая почта уже зарегистрирована'; return; }
+    const u = { id: uid('u'), role: AUI.role, name: rf.name.value.trim(), email, pass: pwHash(rf.pass.value, email), color: colorFor(email), created: Date.now() };
+    S.users.push(u); save(); sessionStorage.setItem(SKEY, u.id); location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; toast('Аккаунт создан', 'ok');
+  };
+}
+
+function cloudAuthAfter() {
+  const bind = (selector, message, action) => {
+    const form = $(selector);
+    if (!form) return;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = $(message), button = form.querySelector('button');
+      if (button.disabled) return;
+      form.noValidate = false;
+      if (!form.reportValidity()) return;
+      button.disabled = true;
+      status.textContent = '';
+      try { await action(new FormData(form), status); } catch (error) { status.textContent = cloudError(error); }
+      finally { button.disabled = false; }
+    };
+  };
+  bind('#lf', '#lf-err', async data => {
+    const selectedRole = AUI.loginRole;
+    await Cloud.signIn(data.get('email').trim(), data.get('pass'));
+    const actual = me()?.role;
+    if (selectedRole && actual && actual !== selectedRole) {
+      await Cloud.signOut();
+      location.hash = '#/login';
+      render();
+      toast(`Эта почта зарегистрирована как ${roleName(actual)}. Выберите «${actual === 'teacher' ? 'Учитель' : 'Ученик'}» и войдите снова.`, 'err');
+      return;
+    }
+    goToCabinet();
+  });
+  const register = $('#rf');
+  if (register) {
+    register.elements.name.maxLength = 80;
+    register.elements.pass.minLength = 8;
+    register.elements.pass.nextElementSibling.textContent = 'Минимум 8 символов';
+  }
+  bind('#rf', '#rf-err', async (data, status) => {
+    const name = data.get('name').trim();
+    if (!name) { status.textContent = 'Укажите имя.'; return; }
+    const email = data.get('email').trim();
+    const chosenRole = AUI.role;
+    const existing = await Cloud.emailRole(email);
+    if (existing && existing.role !== chosenRole) {
+      status.textContent = `Эта почта уже зарегистрирована как ${roleName(existing.role)}. На одну почту можно создать только один аккаунт. Войдите или укажите другую почту.`;
+      return;
+    }
+    if (existing?.confirmed) { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите с паролем.'; return; }
+    if (await Cloud.signUp(name, email, data.get('pass'), chosenRole)) { goToCabinet(chosenRole); return; }
+    verificationEmail = email;
+    verificationRole = chosenRole;
+    location.hash = '#/verify';
+  });
+  bind('#verify-form', '#verify-message', async data => {
+    await Cloud.verifySignup(data.get('email').trim(), data.get('code'));
+    verificationEmail = '';
+    goToCabinet(verificationRole);
+    verificationRole = null;
+  });
+  const resend = $('#resend-code');
+  const code = $('#verify-code');
+  if (code) code.oninput = () => { code.value = code.value.replace(/[^0-9]/g, ''); };
+  if (resend) resend.onclick = async () => {
+    const email = $('#verify-email'), status = $('#verify-message');
+    if (!email.reportValidity() || resend.disabled) return;
+    resend.disabled = true;
+    try {
+      await Cloud.resendSignup(email.value.trim());
+      code.value = '';
+      code.focus();
+      status.textContent = 'Если регистрация ждёт подтверждения, на почту отправлен новый код.';
+    } catch (error) { status.textContent = cloudError(error); }
+    finally { resend.disabled = false; }
+  };
+  bind('#recover-form', '#recover-message', async (data, status) => {
+    if (cloudRecovery) {
+      await Cloud.password(data.get('pass'));
+      cloudRecovery = false;
+      await Cloud.refresh();
+      goToCabinet();
+    } else {
+      await Cloud.resetPassword(data.get('email').trim());
+      status.textContent = 'Если аккаунт существует, на почту придёт ссылка.';
+    }
+  });
+}
+
+let cloudRecovery = false;
+let cloudReady = !LL_CLOUD;
+const roleName = role => role === 'teacher' ? 'учитель' : 'ученик';
+function goToCabinet() {
+  location.hash = me()?.role === 'teacher' ? '#/t/home' : '#/s/home';
+}
+
+
+/* ---------- render ---------- */
+let lastPath = '';
+function render() {
+  const r = route(), u = me(), app = $('#app'), p = r.parts;
+  if (!cloudReady) return;
+  if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); return; }
+  if (p[0] !== 's' || p[1] !== 'lesson') LP = null;
+  document.body.classList.remove('menu-open');
+  if (!u) {
+    if (p[0] === 'teacher-access' && LL_CLOUD) AUI.loginRole = 'teacher';
+    if (p[0] !== 'login' && p[0] !== 'register' && !(LL_CLOUD && ['recover','verify'].includes(p[0]))) { location.hash = '#/login'; return; }
+    document.title = ({ login: 'Вход', register: 'Регистрация', recover: 'Восстановление пароля', verify: 'Подтверждение почты' }[p[0]]) + ' · Level Line'; document.body.classList.remove('full'); app.innerHTML = viewAuth(p[0]); authAfter(); return;
+  }
+  if (LL_CLOUD && p[0] === 'teacher-access') {
+    goToCabinet(); return;
+  }
+  if (!p.length || ['login','register','recover','new-password','verify'].includes(p[0])) { goToCabinet(); return; }
+  if ((p[0] === 't' && u.role !== 'teacher') || (p[0] === 's' && u.role !== 'student')) { location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; return; }
+  let html = '', after = null, full = false, wide = false, title = '';
+  const k = p.join('/');
+  if (k === 't/home') { html = viewTHome(r.q); title = 'Кабинет'; }
+  else if (k === 't/classes') { html = viewClasses(); after = classAfter; title = 'Классы'; }
+  else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = cls_(p[2])?.title; }
+  else if (k === 't/students') { html = viewStudents(); title = 'Ученики'; }
+  else if (k === 't/materials') { html = viewMaterials(); title = 'Материалы'; }
+  else if (p[0] === 't' && p[1] === 'material') { html = viewMaterial(p[2]); title = matOf(p[2])?.title; }
+  else if (p[0] === 't' && p[1] === 'lesson') { html = viewLessonEditor(p[2], r.q); wide = true; title = lessonOf(p[2])?.title; }
+  else if (p[0] === 't' && p[1] === 'templates') { html = templatePicker(p[2], p[3]); full = true; after = templateAfter; title = 'Новое упражнение'; }
+  else if (p[0] === 't' && (p[1] === 'ex' || p[1] === 'exedit')) { html = viewExEditor(p); full = true; after = exEditorAfter; title = 'Упражнение'; }
+  else if (p[0] === 't' && p[1] === 'view') { html = viewTClassLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
+  else if (k === 's/home') { html = viewSHome(); title = 'Кабинет'; }
+  else if (p[0] === 's' && p[1] === 'lesson') { html = viewSLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
+  else if (k === 's/words') { html = viewWords(); after = wordsAfter; title = 'Мои слова'; }
+  else if (k === 's/games') { html = viewGames(); after = gamesAfter; wide = true; title = 'Игры'; }
+  else if (k === 'settings') { html = viewSettings(); after = settingsAfter; title = 'Настройки'; }
+  else html = emptyBox('inbox', 'Страница не найдена', 'Проверьте адрес или вернитесь в кабинет.', `<a class="btn primary mt" href="#/">В кабинет</a>`);
+  document.title = (title ? title + ' · ' : '') + 'Level Line';
+  document.body.classList.toggle('full', full);
+  app.innerHTML = full ? html : shell(html, { wide });
+  after && after();
+  const pageKey = r.q.s == null ? r.path : `${r.path}?s=${r.q.s}`;
+  if (pageKey !== lastPath) { window.scrollTo(0, 0); lastPath = pageKey; app.classList.add('enter'); clearTimeout(render._t); render._t = setTimeout(() => app.classList.remove('enter'), 700); }
+}
+
+/* ---------- notifications ---------- */
+function bellMenu(btn) {
+  const u = me(), list = S.notifications[u.id] || [];
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu'; m.id = 'ctx-menu'; m.style.width = '360px'; m.style.maxWidth = 'calc(100vw - 16px)';
+  m.innerHTML = `<div class="row" style="padding:8px 10px"><b class="grow">Уведомления</b>${list.some(n => !n.read) ? '<button class="btn xs ghost" id="nt-all">Прочитать все</button>' : ''}</div><hr>${list.length ? list.slice(0, 12).map(n => `<button data-n="${n.id}" style="align-items:flex-start">${n.read ? '<span style="width:8px;flex:none"></span>' : '<span style="width:8px;height:8px;border-radius:50%;background:var(--brand);margin-top:7px;flex:none"></span>'}<span><span style="font-weight:${n.read ? 500 : 700}">${esc(n.text)}</span><span class="xs muted" style="display:block">${ago(n.at)}</span></span></button>`).join('') : `<div class="center muted small" style="padding:24px">${I('bell', 's24')}<p class="mt-s">Пока нет уведомлений</p></div>`}`;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + 'px'; m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+  m.onclick = e => { if (e.target.closest('#nt-all')) { list.forEach(n => n.read = true); save(); closeMenu(); render(); return; } const b = e.target.closest('[data-n]'); if (!b) return; const n = list.find(x => x.id === b.dataset.n); n.read = true; save(); closeMenu(); if (n.link && location.hash !== n.link) location.hash = n.link; else render(); };
+  setTimeout(() => document.addEventListener('click', closeMenuOutside, { once: true }), 0);
+}
+
+/* ---------- main actions ---------- */
+const MAINACT = {
+  'modal-close': () => closeModal(),
+  'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
+  'menu': () => { document.body.classList.toggle(compactMenu.matches ? 'menu-open' : 'menu-collapsed'); syncSidebar(); },
+  'logout': async () => {
+    if (!LL_CLOUD) { logout(); return; }
+    try { cloudRecovery = false; AUI.loginRole = null; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
+    catch (error) { toast(cloudError(error), 'err'); }
+  },
+  'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; },
+  'role': el => {
+    const picker = el.closest('.role-pick');
+    const key = picker.dataset.roleMode === 'login' ? 'loginRole' : 'role';
+    AUI[key] = el.dataset.r;
+    for (const button of $$('button', picker)) {
+      const selected = button.dataset.r === AUI[key];
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-checked', selected);
+    }
+    if (LL_CLOUD && key === 'role') $('#registration-role-hint').textContent = registrationRoleHint();
+  },
+  'theme': el => { setTheme(el.dataset.t); render(); },
+  'theme-cycle': () => { const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches); setTheme(dark ? 'light' : 'dark'); render(); },
+  'bell': el => bellMenu(el),
+  'toc-toggle': el => { if (innerWidth <= 1040) el.setAttribute('aria-expanded', String(el.closest('.toc').classList.toggle('open'))); },
+  'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в прототипе пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
+};
+function setTheme(t) { if (t === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('levelline:theme'); } else { document.documentElement.dataset.theme = t; localStorage.setItem('levelline:theme', t); } }
+
+const ACTS = [EXACT, GAMEACT, TRACT, WORDACT, TACT, SACT, MAINACT];
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const act = el.dataset.act;
+  for (const table of ACTS) if (table[act]) {
+    if (el.tagName === 'A' && act !== 'modal-close') e.preventDefault();
+    if (el.tagName === 'BUTTON' && el.type !== 'submit') e.preventDefault();
+    if (el.tagName === 'INPUT') { /* checkboxes keep default */ }
+    table[act](el, e); return;
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if ($('#ctx-menu')) closeMenu(); else if ($('#modal-root .overlay')) closeModal(); else if (document.body.classList.contains('menu-open') && !$('.gap-menu:popover-open')) { document.body.classList.remove('menu-open'); syncSidebar(); } }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]:not(button)')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('input', e => exInput(e));
+document.addEventListener('change', exFile);
+window.addEventListener('hashchange', () => {
+  closeMenu();
+  if ($('#modal-root .overlay') && !G) closeModal();
+  render();
+  const exercise = route().q.exercise;
+  const h = location.hash.split('#')[2];
+  if (exercise && LP) requestAnimationFrame(() => scrollToLessonExercise(exercise));
+  else if (h) setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: 'center' }), 60);
+});
+
+/* cross-tab live sync: teacher and student in two tabs see each other's changes */
+window.addEventListener('storage', e => {
+  if (LL_CLOUD || e.key !== KEY) return;
+  const fresh = loadStore(); if (!fresh) return;
+  S = fresh;
+  const mine = me()?.id;
+  Object.keys(DR).forEach(k => { if (!k.startsWith(mine + '|') && !k.startsWith('pv|')) delete DR[k]; });
+  const typing = document.activeElement && document.activeElement.matches('input,textarea,select');
+  if (!typing && !$('#modal-root .overlay') && !REC.k) render();
+});
+
+/* ---------- boot ---------- */
+(async function boot() {
+  const t = localStorage.getItem('levelline:theme'); if (t) document.documentElement.dataset.theme = t;
+  if (LL_CLOUD) {
+    S = cloudBlank();
+    $('#app').innerHTML = '<main class="page"><p>Подключаем Level Line…</p></main>';
+    try {
+      Cloud = await openCloud();
+      Cloud.authChanged(async event => {
+        if (event === 'PASSWORD_RECOVERY') { cloudRecovery = true; cloudReady = true; render(); return; }
+        if (event === 'SIGNED_IN' && Cloud.actor()) return;
+        try {
+          if (event !== 'INITIAL_SESSION' && !cloudRecovery) await Cloud.refresh();
+          if (cloudReady && !cloudRecovery) render();
+        } catch (error) { toast(cloudError(error), 'err'); }
+      });
+      await Cloud.refresh();
+      cloudReady = true;
+      render();
+      const sync = async () => {
+        if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.activeElement?.matches('input,textarea,select')) return;
+        const before = JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions]);
+        try {
+          await Cloud.refresh();
+          if (before !== JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions])) render();
+        } catch (error) { toast(cloudError(error), 'err'); }
+      };
+      window.addEventListener('focus', sync);
+      setInterval(sync, 20000);
+    } catch (error) {
+      $('#app').innerHTML = `<main class="page"><h1>Не удалось подключиться</h1><p>${esc(cloudError(error))}</p><a href="./">Попробовать снова</a></main>`;
+    }
+    return;
+  }
+  S = loadStore();
+  if (!S || S.v !== 2) resetStore();
+  else if (installPresentSimple(S)) save();
+  render();
+})();

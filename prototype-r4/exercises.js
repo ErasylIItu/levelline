@@ -1,0 +1,699 @@
+'use strict';
+/* =========================================================
+   Exercise engine: types, player, checking, editors, comments
+   ctx = { who, cid, mode: 'student'|'preview'|'view', showAns, teacher, canComment, noReveal, tools }
+   ========================================================= */
+const PV = {};       // preview answers (teacher editor), memory only
+const DR = {};       // drafts in progress
+const EDITING = {};  // edits for manually reviewed responses
+const REG = {};      // key -> { ex, ctx, num }
+
+const exKey = (ex, ctx) => `${ctx.who}|${ctx.cid || '-'}|${ex.id}`;
+const getA = (k, ctx) => ctx.mode === 'preview' ? PV[k] : S.answers[k];
+function setA(k, ctx, a) {
+  if (ctx.mode === 'preview') { PV[k] = a; return; }
+  S.answers[k] = a;
+  const d = today(); (S.activity[ctx.who] ||= {})[d] = ((S.activity[ctx.who] || {})[d] || 0) + 1;
+  save();
+}
+const txt = v => esc(v).replace(/\n/g, '<br>');
+function parseGaps(text) {
+  const out = []; const re = /\[([^\]]*)\](?:\(([^)]*)\))?/g; let last = 0, m, i = 0;
+  while ((m = re.exec(text || ''))) { if (m.index > last) out.push({ t: 'txt', v: text.slice(last, m.index) }); out.push({ t: 'gap', i: i++, raw: m[1], hint: m[2] || '' }); last = re.lastIndex; }
+  if (last < (text || '').length) out.push({ t: 'txt', v: text.slice(last) });
+  return out;
+}
+const gapsOf = text => parseGaps(text).filter(x => x.t === 'gap');
+const selOpts = raw => raw.split('/').map(s => s.trim()).filter(Boolean).map(s => ({ t: s.replace(/\*$/, '').trim(), c: /\*$/.test(s) }));
+const selCorrect = raw => { const o = selOpts(raw); return (o.find(x => x.c) || o[0] || { t: '' }).t; };
+const splitPair = line => { const m = line.split(/\s+[—–-]\s+|\s*=\s*|\t/); return [m[0]?.trim() || '', m.slice(1).join(' ').trim()]; };
+const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
+const ok = items => items.length > 0 && items.every(Boolean);
+const cls = (res, i) => res ? (res[i] ? 'ok' : 'bad') : '';
+const graded = ex => !!(T[ex.type] && (T[ex.type].auto || T[ex.type].review || T[ex.type].game));
+const answered = (ex, k) => { const a = S.answers[k]; if (!a) return false; const t = T[ex.type]; return t.auto ? true : t.review ? !!a.review : !!a.done; };
+
+/* ---------- type registry ---------- */
+const T = {};
+const NOTE_ICON = { blue: 'info', green: 'circleCheck', yellow: 'zap', red: 'alert', grey: 'pin' };
+const COLOR_NAMES = { blue: 'Синий', green: 'Зелёный', yellow: 'Жёлтый', red: 'Красный', grey: 'Серый' };
+
+T.note = {
+  label: 'Заметка', icon: 'note', info: true, noHead: true,
+  def: () => ({ color: 'blue', text: 'Текст заметки' }),
+  render: ex => `<div class="callout c-${ex.data.color || 'blue'}"><span class="ci">${I(NOTE_ICON[ex.data.color] || 'info')}</span><div class="grow">${ex.title ? `<h4>${esc(ex.title)}</h4>` : ''}<div class="txt">${esc(ex.data.text)}</div></div></div>`,
+  editor: ex => `<label class="label">Цвет</label><div class="row gap-s mb">${Object.keys(COLOR_NAMES).map(c => `<button type="button" class="chip ${ex.data.color === c ? 'on' : ''}" data-act="ed-color" data-c="${c}"><span class="callout c-${c}" style="padding:0;width:12px;height:12px;border-radius:50%;border-width:2px"></span>${COLOR_NAMES[c]}</button>`).join('')}</div><input type="hidden" name="color" value="${esc(ex.data.color)}"><label class="label">Текст</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea>`,
+  read: f => ({ color: f.color.value, text: f.text.value }),
+};
+
+T.words = {
+  label: 'Список слов', icon: 'translate', info: true,
+  def: () => ({ items: [['hello', 'привет'], ['friend', 'друг']] }),
+  render: (ex, st) => `<div class="words-list">${ex.data.items.map(([t, tr]) => { const have = st.ctx.mode === 'student' && myWords().some(w => norm(w.term) === norm(t)); return `<div class="w">${wordTile(t)}<div class="grow"><div class="b">${esc(t)}</div><div class="small muted">${esc(tr)}</div></div><button class="btn icon sm ghost" data-act="say" data-t="${esc(t)}" aria-label="Прослушать «${esc(t)}»" title="Прослушать">${I('vol')}</button>${st.ctx.mode === 'student' ? `<button class="btn sm ${have ? 'ghost' : ''}" data-act="w-add" data-t="${esc(t)}" data-tr="${esc(tr)}" ${have ? 'disabled' : ''}>${I(have ? 'check' : 'plus', 's16')} ${have ? 'В словаре' : 'В словарь'}</button>` : ''}</div>`; }).join('')}</div>`,
+  editor: ex => `<label class="label">Слова — по одному в строке</label><textarea class="input" name="lines" rows="7" placeholder="cat — кот">${esc(ex.data.items.map(p => p.join(' — ')).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">слово — перевод</span>. Если перевод не указан, подставим его сами для частых слов.</div>`,
+  read: f => ({ items: lines(f.lines.value).map(splitPair).map(([a, b]) => [a, b || autoTranslate(a)]) }),
+};
+
+T.gap_input = {
+  label: 'Впиши слово в пропуск', icon: 'textCursor', auto: true,
+  def: () => ({ text: 'I [am] Tom. You [are/\'re](be) my friend.' }),
+  render: (ex, st) => `<div class="gap-text">${parseGaps(ex.data.text).map(p => p.t === 'txt' ? txt(p.v) :
+    `<input class="gap ${cls(st.res, p.i)}" data-gi="${p.i}" value="${esc(st.d.g?.[p.i] || '')}" ${st.inter ? '' : 'disabled'} placeholder="${esc(p.hint)}" aria-label="Пропуск ${p.i + 1}" size="${Math.max(5, (p.raw.split('/')[0] || '').length + 2)}" autocomplete="off" spellcheck="false">${st.reveal && (!st.res || !st.res[p.i]) && p.raw.trim() ? `<span class="right-ans">${esc(p.raw.split('/')[0])}</span>` : ''}`).join('')}</div>`,
+  eval: (ex, d) => gapsOf(ex.data.text).map(g => { const v = norm(d.g?.[g.i]); if (!g.raw.trim()) return !!v; return g.raw.split('/').map(norm).includes(v); }),
+  editor: ex => `<label class="label">Текст с пропусками</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Ответ в квадратных скобках: <span class="syntax">[ответ]</span> · варианты <span class="syntax">[ответ/ещё ответ]</span> · подсказка <span class="syntax">[ответ](подсказка)</span> · свободный ответ <span class="syntax">[]</span> <b id="gap-count"></b></div>`,
+  read: f => ({ text: f.text.value }),
+};
+
+T.gap_select = {
+  label: 'Выбери слово для пропуска', icon: 'chevSquare', auto: true,
+  def: () => ({ text: 'You [is/are*/am] amazing.' }),
+  render: (ex, st) => `<div class="gap-text">${parseGaps(ex.data.text).map(p => {
+    if (p.t === 'txt') return txt(p.v);
+    const selected = st.d.g?.[p.i] || '';
+    const id = `gap-options-${st.k}-${p.i}`;
+    const options = selOpts(p.raw);
+    const menuItems = shuffle(options, ex.id + p.i, false).map(index => {
+      const word = options[index].t;
+      const chosen = selected === word;
+      return `<button type="button" class="gap-choice" data-act="gap-choice" data-gap="${p.i}" data-word="${esc(word)}" aria-pressed="${chosen}"><span>${esc(word)}</span>${chosen ? I('check', 's16') : ''}</button>`;
+    }).join('');
+    const menu = st.inter ? `<span class="gap-menu" id="${esc(id)}" popover="auto" role="group" aria-label="Варианты для пропуска ${p.i + 1}">${menuItems}${selected ? `<button type="button" class="gap-choice gap-clear" data-act="gap-choice" data-gap="${p.i}" data-word="">${I('x', 's16')} Сбросить выбор</button>` : ''}</span>` : '';
+    const answer = st.reveal && !st.res?.[p.i] ? `<span class="right-ans">${esc(selCorrect(p.raw))}</span>` : '';
+    return `<span class="gap-picker"><button type="button" class="gap-trigger ${cls(st.res, p.i)} ${selected ? 'is-filled' : ''}" data-gap-trigger="${p.i}" ${st.inter ? `popovertarget="${esc(id)}"` : 'disabled'} aria-label="Пропуск ${p.i + 1}: ${esc(selected || 'выберите слово')}"><span>${esc(selected || 'Выбрать')}</span>${st.inter ? I('down', 's16') : st.res ? I(st.res[p.i] ? 'check' : 'x', 's16') : ''}</button>${menu}</span>${answer}`;
+  }).join('')}</div>`,
+  eval: (ex, d) => gapsOf(ex.data.text).map(g => !!d.g?.[g.i] && norm(d.g[g.i]) === norm(selCorrect(g.raw))),
+  editor: ex => `<label class="label">Текст с вариантами</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Варианты через слэш, верный — со звёздочкой: <span class="syntax">[вариант/верный*/вариант]</span> <b id="gap-count"></b></div>`,
+  read: f => ({ text: f.text.value }),
+};
+
+T.gap_drag = {
+  label: 'Перетащи слово в пропуск', icon: 'move', auto: true,
+  def: () => ({ text: 'I [am] Anna. She [is] from Spain.' }),
+  bank: ex => { if (ex.data.bank) return ex.data.bank; const c = gapsOf(ex.data.text).map(g => g.raw.split('/')[0].trim()); return shuffle(c, ex.id, false).map(i => c[i]); },
+  render: (ex, st) => {
+    const bank = T.gap_drag.bank(ex), placed = st.d.p || {}, used = new Set(Object.values(placed).map(Number));
+    const available = bank.map((word, index) => ({ word, index })).filter(({ index }) => !used.has(index));
+    const tiles = available.map(({ word, index }) => `<button type="button" class="chip-w ${st.d.sel === index ? 'sel' : ''}" data-act="dg-chip" data-b="${index}" aria-pressed="${st.d.sel === index}">${esc(word)}</button>`).join('');
+    const words = available.length ? `<div class="bank drag-bank" role="group" aria-label="Доступные слова">${tiles}</div><p class="hint drag-hint">Выберите слово, затем пропуск. Нажмите на вставленное слово, чтобы вернуть его.</p>` : '<p class="hint drag-hint">Все слова расставлены. Нажмите на слово, чтобы вернуть его.</p>';
+    const text = parseGaps(ex.data.text).map(token => {
+      if (token.t === 'txt') return txt(token.v);
+      const word = bank[placed[token.i]];
+      const isFilled = word != null;
+      const label = `Пропуск ${token.i + 1}${isFilled ? `: ${word}` : ', пусто'}`;
+      const answer = st.reveal && !st.res?.[token.i] ? `<span class="right-ans">${esc(token.raw.split('/')[0])}</span>` : '';
+      return `<button type="button" class="gap drag-gap ${isFilled ? 'is-filled' : 'is-empty'} ${cls(st.res, token.i)}" data-act="dg-gap" data-g="${token.i}" ${st.inter ? '' : 'disabled'} aria-label="${esc(label)}">${isFilled ? esc(word) : '<span aria-hidden="true">…</span>'}</button>${answer}`;
+    }).join('');
+    return `${st.inter ? words : ''}<div class="gap-text drag-text">${text.split('<br>').map(line => `<div class="drag-line">${line || '&nbsp;'}</div>`).join('')}</div>`;
+  },
+  eval: (ex, d) => { const bank = T.gap_drag.bank(ex); return gapsOf(ex.data.text).map(g => d.p?.[g.i] != null && norm(bank[d.p[g.i]]) === norm(g.raw.split('/')[0])); },
+  editor: ex => `<label class="label">Текст с пропусками</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Слово для пропуска в скобках: <span class="syntax">[ответ]</span>. Ученик соберёт ответы из перемешанного банка слов. <b id="gap-count"></b></div>`,
+  read: f => ({ text: f.text.value }),
+};
+
+T.test = {
+  label: 'Тест', icon: 'listChecks', auto: true,
+  def: () => ({ qs: [{ q: 'Вопрос', opts: [{ t: 'Верный ответ', c: true }, { t: 'Неверный', c: false }] }] }),
+  render: (ex, st) => ex.data.qs.map((q, qi) => {
+    const multi = q.multi ?? q.opts.filter(o => o.c).length > 1, sel = st.d.s?.[qi] || [];
+    return `<div class="q"><div class="q-t">${ex.data.qs.length > 1 ? `<span class="faint question-number">${qi + 1}.</span>` : ''}<span class="question-text">${esc(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${q.opts.map((o, oi) => {
+      let c = sel.includes(oi) ? 'sel' : '';
+      if (st.res) { if (sel.includes(oi)) c = (q.multi != null ? st.res[qi] : o.c) ? 'ok' : 'bad'; else if (st.reveal && o.c) c = 'ok'; }
+      else if (st.reveal && o.c) c += ' ok';
+      return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="t-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span>${esc(o.t)}</button>`;
+    }).join('')}</div></div>`;
+  }).join(''),
+  eval: (ex, d) => ex.data.qs.map((q, qi) => { const sel = (d.s?.[qi] || []).slice().sort().join(','); const right = q.opts.map((o, i) => o.c ? i : -1).filter(i => i >= 0).join(','); return sel === right; }),
+  editor: ex => `<div id="qed">${ex.data.qs.map((q, qi) => `<div class="qb" data-qi="${qi}"><div class="row"><span class="ex-num">${qi + 1}</span><input class="input q-text" value="${esc(q.q)}" placeholder="Вопрос" aria-label="Вопрос ${qi + 1}"><button type="button" class="btn icon sm ghost" data-act="q-del" data-qi="${qi}" aria-label="Удалить вопрос" title="Удалить вопрос">${I('trash')}</button></div>${q.opts.map((o, oi) => `<div class="opt-row"><input type="checkbox" class="check o-c" ${o.c ? 'checked' : ''} aria-label="Правильный ответ" title="Отметить правильным"><input class="input o-text" value="${esc(o.t)}" placeholder="Вариант ответа" aria-label="Вариант ${oi + 1}"><button type="button" class="btn icon sm ghost" data-act="o-del" data-qi="${qi}" data-oi="${oi}" aria-label="Удалить вариант">${I('x')}</button></div>`).join('')}<button type="button" class="btn xs ghost mt-s" data-act="o-add" data-qi="${qi}">${I('plus', 's16')} Добавить ответ</button></div>`).join('')}</div><button type="button" class="add-ex mt" data-act="q-add">${I('plus')} Добавить вопрос</button><div class="hint">Отметьте галочкой правильные ответы. Если правильных несколько, ученик увидит подсказку «несколько ответов».</div>`,
+  read: f => ({ qs: $$('.qb', f).map(b => ({ q: $('.q-text', b).value, opts: $$('.opt-row', b).map(r => ({ t: $('.o-text', r).value, c: $('.o-c', r).checked })) })) }),
+};
+
+T.truefalse = {
+  label: 'Верно / неверно', icon: 'toggle', auto: true,
+  def: () => ({ items: [{ s: 'London is in England.', v: true }, { s: 'Cats can fly.', v: false }] }),
+  render: (ex, st) => `<div class="tf-list">${ex.data.items.map((it, i) => {
+    const v = st.d.s?.[i];
+    const option = (val, label) => {
+      const selected = v === val;
+      const result = selected && st.res ? cls(st.res, i) : '';
+      const solution = st.reveal && it.v === val && !st.res?.[i];
+      const icon = result === 'bad' ? 'x' : result === 'ok' || solution ? 'check' : '';
+      return `<button class="tf ${selected ? 'sel' : ''} ${solution ? 'ok' : result}" data-act="tf" data-i="${i}" data-v="${val ? 1 : 0}" aria-pressed="${selected}" ${st.inter ? '' : 'disabled'}><span class="tf-mark" aria-hidden="true">${icon ? I(icon, 's16') : ''}</span>${label}${icon ? `<span class="sr"> — ${solution ? 'правильный ответ' : result === 'ok' ? 'верно' : 'неверно'}</span>` : ''}</button>`;
+    };
+    return `<div class="tf-row"><span class="tf-statement" lang="en">${esc(it.s)}</span><div class="tf-options" role="group" aria-label="${esc(it.s)}">${option(true, 'True')}${option(false, 'False')}</div></div>`;
+  }).join('')}</div>`,
+  eval: (ex, d) => ex.data.items.map((it, i) => d.s?.[i] === it.v),
+  editor: ex => `<label class="label">Утверждения — по одному в строке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.items.map(it => (it.v ? '+ ' : '- ') + it.s).join('\n'))}</textarea><div class="hint">Начните строку с <span class="syntax">+</span>, если утверждение верное, и с <span class="syntax">-</span>, если неверное.</div>`,
+  read: f => ({ items: lines(f.lines.value).map(l => ({ v: !l.startsWith('-'), s: l.replace(/^[+\-]\s*/, '') })) }),
+};
+
+T.match = {
+  label: 'Сопоставь слова', icon: 'link', auto: true,
+  def: () => ({ pairs: [['cat', 'кот'], ['dog', 'собака'], ['house', 'дом']] }),
+  render: (ex, st) => {
+    const pairs = ex.data.pairs;
+    if (!pairs.length) return '';
+    const indices = pairs.map((_, i) => i);
+    const right = shuffle(indices, ex.id);
+    const matches = st.d.m || {};
+    const links = indices.filter(i => matches[i] != null && right.includes(Number(matches[i])));
+    const leftByRight = new Map(links.map(i => [Number(matches[i]), i]));
+    const button = (side, i, row) => {
+      const left = side === 'l';
+      const partner = left ? matches[i] : leftByRight.get(i);
+      const linked = partner != null;
+      const active = left && st.d.l === i;
+      const result = linked ? cls(st.res, left ? i : partner) : '';
+      const pair = pairs[i];
+      const secondary = linked ? pairs[partner]?.[left ? 1 : 0] : '';
+      const answer = left && st.reveal && !st.res?.[i] ? pair[1] : null;
+      const status = result === 'ok' ? 'Верно' : result === 'bad' ? 'Неверно' : 'Пара';
+      return `<button class="m-item m-${side} ${active ? 'sel' : ''} ${linked ? 'linked' : ''} ${result}" style="--match-row:${row + 1}" data-act="m-${side}" data-i="${i}" aria-pressed="${active || linked}" ${st.inter ? '' : 'disabled'}><span class="m-copy"><span>${esc(pair[left ? 0 : 1])}</span>${answer != null ? `<span class="m-solution">Ответ: ${esc(answer)}</span>` : ''}${linked ? `<span class="sr">${status}: ${esc(secondary || '')}</span>` : ''}</span><span class="m-port" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : ''}</span></button>`;
+    };
+    const paths = links.map(i => {
+      const start = i * 100 + 50;
+      const end = right.indexOf(Number(matches[i])) * 100 + 50;
+      return `<path class="${cls(st.res, i)}" vector-effect="non-scaling-stroke" d="M0 ${start} C49 ${start} 51 ${end} 100 ${end}"/>`;
+    }).join('');
+    return `<div class="match-meta" aria-live="polite"><span>${st.inter ? (st.d.l != null ? 'Выберите пару справа.' : 'Выберите элемент слева, затем пару справа.') : 'Сопоставление'}</span><span>${links.length} / ${pairs.length} пар</span></div><div class="match"><svg class="match-links" viewBox="0 0 100 ${pairs.length * 100}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${paths}</svg>${indices.map((i, row) => button('l', i, row)).join('')}${right.map((i, row) => button('r', i, row)).join('')}</div>`;
+  },
+  eval: (ex, d) => ex.data.pairs.map((_, li) => d.m?.[li] != null && +d.m[li] === li),
+  editor: ex => `<label class="label">Пары — по одной в строке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.pairs.map(p => p.join(' — ')).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">cat — кот</span>. Правая колонка перемешается.</div>`,
+  read: f => ({ pairs: lines(f.lines.value).map(splitPair) }),
+};
+
+T.order_sentence = {
+  label: 'Составь предложение', icon: 'blocks', auto: true,
+  def: () => ({ items: ['I am from Kazakhstan', 'Nice to meet you'] }),
+  render: (ex, st) => ex.data.items.map((s, si) => {
+    const w = s.split(/\s+/), pool = shuffle(w, ex.id + si), b = st.d.b?.[si] || [];
+    return `<div class="q"><div class="build ${st.res ? (st.res[si] ? 'ok' : 'bad') : ''}">${b.map((wi, pos) => `<button class="chip-w" data-act="os-rm" data-s="${si}" data-p="${pos}" ${st.inter ? '' : 'disabled'}>${esc(w[wi])}</button>`).join('') || '<span class="faint small">Нажимайте слова по порядку</span>'}</div>
+    ${st.inter ? `<div class="row wrap gap-s">${pool.map(wi => `<button class="chip-w ${b.includes(wi) ? 'used' : ''}" data-act="os-add" data-s="${si}" data-w="${wi}" ${b.includes(wi) ? 'disabled' : ''}>${esc(w[wi])}</button>`).join('')}</div>` : ''}
+    ${st.reveal && (!st.res || !st.res[si]) ? `<div class="right-ans mt-s" style="margin-left:0">${esc(s)}</div>` : ''}</div>`;
+  }).join(''),
+  eval: (ex, d) => ex.data.items.map((s, si) => { const w = s.split(/\s+/); return norm((d.b?.[si] || []).map(i => w[i]).join(' ')) === norm(s); }),
+  editor: ex => `<label class="label">Предложения — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.join('\n'))}</textarea><div class="hint">Пробел разделяет плитки. Ученик соберёт предложение из перемешанных слов.</div>`,
+  read: f => ({ items: lines(f.lines.value) }),
+};
+
+T.order_text = {
+  label: 'Расставь текст по порядку', icon: 'sortList', auto: true,
+  def: () => ({ lines: ['First line', 'Second line', 'Third line'] }),
+  init: ex => ({ o: shuffle(ex.data.lines.map((_, i) => i), ex.id) }),
+  render: (ex, st) => {
+    const order = st.d.o || [];
+    const rows = order.map((li, k) => {
+      const result = cls(st.res, k);
+      const tools = st.inter ? `<div class="order-tools"><button data-act="ot-up" data-k="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Поднять строку ${k + 1}">${I('up', 's16')}</button><button data-act="ot-down" data-k="${k}" ${k === order.length - 1 ? 'disabled' : ''} aria-label="Опустить строку ${k + 1}">${I('down', 's16')}</button></div>` : '';
+      return `<li class="otl ${result}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter ? '<span class="order-grip" draggable="true" aria-hidden="true"></span>' : ''}${tools}</li>`;
+    }).join('');
+    const solution = st.reveal && (!st.res || !ok(st.res)) ? `<div class="order-solution"><span>Правильный порядок</span><ol>${ex.data.lines.map(line => `<li>${esc(line)}</li>`).join('')}</ol></div>` : '';
+    return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строки за ручку или используйте стрелки.</span><span class="order-touch-guide">Меняйте порядок строк стрелками.</span></p>' : ''}<ol class="order-list" aria-label="Строки упражнения">${rows}</ol>${solution}`;
+  },
+  eval: (ex, d) => (d.o || []).map((li, k) => li === k),
+  editor: ex => `<label class="label">Строки в правильном порядке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.lines.join('\n'))}</textarea><div class="hint">Каждая строка — отдельный кусок. Ученик получит их перемешанными.</div>`,
+  read: f => ({ lines: lines(f.lines.value) }),
+};
+
+T.unscramble = {
+  label: 'Собери слово из букв', icon: 'shuffle', auto: true,
+  def: () => ({ items: [{ w: 'summer', hint: 'тёплый сезон' }] }),
+  render: (ex, st) => ex.data.items.map((it, i) => {
+    const L = it.w.split(''), pool = shuffle(L, ex.id + i), b = st.d.b?.[i] || [];
+    return `<div class="q center"><div class="small muted mb-s">${esc(it.hint || '')}</div><div class="slot-line">${L.map((_, k) => `<button class="slot" style="${st.res ? `color:${st.res[i] ? 'var(--ok)' : 'var(--bad)'};border-color:currentColor` : ''}" data-act="us-rm" data-i="${i}" data-p="${k}" ${st.inter && b[k] != null ? '' : 'disabled'}>${b[k] != null ? esc(L[b[k]]) : ''}</button>`).join('')}</div>
+    ${st.inter ? `<div class="letters">${pool.map(li => `<button class="letter ${b.includes(li) ? 'used' : ''}" data-act="us-add" data-i="${i}" data-l="${li}" ${b.includes(li) ? 'disabled' : ''}>${esc(L[li])}</button>`).join('')}</div>` : ''}
+    ${st.reveal && (!st.res || !st.res[i]) ? `<div class="right-ans">${esc(it.w)}</div>` : ''}</div>`;
+  }).join(''),
+  eval: (ex, d) => ex.data.items.map((it, i) => { const L = it.w.split(''); return norm((d.b?.[i] || []).map(k => L[k]).join('')) === norm(it.w); }),
+  editor: ex => `<label class="label">Слова — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.map(it => it.hint ? `${it.w} — ${it.hint}` : it.w).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">слово — подсказка</span>, подсказка необязательна.</div>`,
+  read: f => ({ items: lines(f.lines.value).map(splitPair).map(([w, hint]) => ({ w, hint })) }),
+};
+
+T.columns = {
+  label: 'Распредели по колонкам', icon: 'columns', auto: true,
+  def: () => ({ cols: [{ name: 'Fruit', words: ['apple', 'banana'] }, { name: 'Animals', words: ['cat', 'dog'] }] }),
+  all: ex => { if (ex.data.bank) return ex.data.bank; const W = []; ex.data.cols.forEach((c, ci) => c.words.forEach(w => W.push({ w, ci }))); return W; },
+  render: (ex, st) => {
+    const W = T.columns.all(ex), order = shuffle(W, ex.id), a = st.d.a || {};
+    const chip = wi => `<button class="chip-w ${st.d.sel === wi ? 'sel' : ''} ${st.res ? (st.res[wi] ? 'ok' : 'bad') : ''}" data-act="col-w" data-w="${wi}" ${st.inter ? '' : 'disabled'}>${esc(W[wi].w)}</button>`;
+    return `${st.inter ? `<div class="bank">${order.filter(wi => a[wi] == null).map(chip).join('') || '<span class="faint small">Все слова разложены</span>'}</div><p class="hint mb">Нажмите слово, затем колонку.</p>` : ''}
+    <div class="cols">${ex.data.cols.map((c, ci) => `<div class="colbox" data-act="col-c" data-c="${ci}" role="button" tabindex="0" aria-label="Колонка ${esc(c.name)}"><h5>${esc(c.name)}</h5>${order.filter(wi => a[wi] == ci).map(chip).join('')}${st.reveal ? `<div class="right-ans" style="margin:0">${c.words.map(esc).join(', ')}</div>` : ''}</div>`).join('')}</div>`;
+  },
+  eval: (ex, d) => T.columns.all(ex).map((x, wi) => d.a?.[wi] != null && +d.a[wi] === x.ci),
+  editor: ex => `<label class="label">Колонки — по одной в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.cols.map(c => `${c.name}: ${c.words.join(', ')}`).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">Колонка: слово, слово, слово</span>.</div>`,
+  read: f => ({ cols: lines(f.lines.value).map(l => { const [n, ...r] = l.split(':'); return { name: n.trim(), words: r.join(':').split(',').map(x => x.trim()).filter(Boolean) }; }) }),
+};
+
+const waveBars = n => `<div class="wave" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="height:${6 + (hashStr('w' + i) % 16)}px"></i>`).join('')}</div>`;
+const AUDIO_MAX = 3 * 1024 * 1024;
+const fmtSec = s => !isFinite(s) ? '0:00' : `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+const playsOf = k => (S.plays || {})[k] || 0;
+const audioPlayState = new WeakMap();
+const mediaCredit = source => /^https:\/\/learningenglish\.voanews\.com\//.test(source || '') ? `<a class="media-credit" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Источник: VOA Learning English ${I('right', 's16')}</a>` : '';
+T.audio = {
+  label: 'Аудио', icon: 'headphones', info: true,
+  def: () => ({ src: '', name: '', transcript: '', showTr: true, maxPlays: 0 }),
+  render: (ex, st) => {
+    const d = ex.data, tr = d.transcript ?? d.text ?? '';
+    if (!d.src) return emptyBox('headphones', 'Аудио ещё не добавлено', st.ctx.teacher ? 'Загрузите аудиофайл в редакторе упражнения.' : 'Учитель скоро добавит запись.');
+    const plays = playsOf(st.k), limited = d.maxPlays > 0 && st.ctx.mode === 'student', out = limited && plays >= d.maxPlays;
+    return `<div class="player" data-player data-max="${limited ? d.maxPlays : 0}"><audio preload="metadata" src="${esc(d.src)}" data-au></audio>
+      <button class="btn icon primary" data-act="au-play" aria-label="Воспроизвести" title="Воспроизвести" ${out ? 'disabled' : ''}>${I('play')}</button>
+      <button class="btn sm ghost" data-act="au-back" aria-label="Назад на 3 секунды" title="Назад на 3 секунды" ${out ? 'disabled' : ''}>${I('undo', 's16')} 3 с</button>
+      <input type="range" class="au-seek" data-au-seek min="0" max="1000" step="1" value="0" aria-label="Перемотка" ${out ? 'disabled' : ''}>
+      <span class="au-time xs b nowrap">0:00 / 0:00</span>
+      <button class="btn sm ghost au-speed" data-act="au-speed" aria-label="Скорость воспроизведения" title="Скорость">1×</button></div>
+      ${limited ? `<p class="hint au-left">${out ? 'Прослушивания закончились' : `Можно прослушать ещё ${d.maxPlays - plays} из ${d.maxPlays}`}</p>` : (st.ctx.teacher && d.maxPlays ? `<p class="hint">Ученик сможет прослушать ${d.maxPlays} ${plural(d.maxPlays, 'раз', 'раза', 'раз')}</p>` : '')}
+      ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от учеников' : ''}</summary><p class="mt-s muted">${txt(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
+  },
+  editor: ex => { const d = ex.data, isFile = (d.src || '').startsWith('data:'); return `<span class="label">Аудиофайл</span>
+    <div class="rec">${d.src ? `<audio controls src="${esc(d.src)}" style="flex:1;min-width:0"></audio>` : `<span class="ibox">${I('headphones')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${isFile ? 'Заменить файл' : 'Загрузить файл'}<input type="file" accept="audio/*" data-upload-audio hidden></label></div>
+    ${isFile && d.name ? `<div class="hint">${I('check', 's16')} ${esc(d.name)}</div>` : ''}
+    <input type="hidden" name="src" value="${esc(isFile ? d.src : '')}"><input type="hidden" name="fname" value="${esc(d.name || '')}"><input type="hidden" name="originalSrc" value="${esc(d.src || '')}"><input type="hidden" name="mediaSource" value="${esc(d.source || '')}"><input type="hidden" name="transcriptLabel" value="${esc(d.transcriptLabel || '')}">
+    <div class="field mt"><label class="label" for="au-url">…или ссылка на аудио</label><input class="input" id="au-url" name="url" value="${esc(isFile ? '' : d.src || '')}" placeholder="https://example.com/audio.mp3"></div>
+    <div class="hint">mp3, m4a, wav или ogg, до 3 МБ — это ограничение прототипа, файлы хранятся в браузере.</div>
+    <div class="field mt"><label class="label" for="au-tr">Транскрипция</label><textarea class="input" id="au-tr" name="transcript" rows="4" placeholder="Текст записи">${esc(d.transcript ?? d.text ?? '')}</textarea></div>
+    <label class="row mb" style="cursor:pointer"><input type="checkbox" class="check" name="showTr" ${d.showTr !== false ? 'checked' : ''}> <span class="small">Показывать ученику кнопку «Показать транскрипцию»</span></label>
+    <div class="field"><label class="label" for="au-max">Сколько раз ученик может прослушать</label><select class="input" id="au-max" name="maxPlays">${[[0, 'Без ограничений'], [1, '1 раз'], [2, '2 раза'], [3, '3 раза']].map(([v, l]) => `<option value="${v}" ${+d.maxPlays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`; },
+  read: f => { const url = f.url.value.trim(), src = url || f.src.value; return { src, name: url ? '' : f.fname.value, transcript: f.transcript.value, showTr: f.showTr.checked, maxPlays: +f.maxPlays.value, source: src === f.originalSrc.value ? f.mediaSource.value : '', transcriptLabel: f.transcriptLabel.value }; },
+};
+/* audio player wiring (events from <audio> do not bubble — listen in capture phase) */
+function auUI(a) {
+  const p = a.closest('[data-player]'); if (!p) return;
+  const b = p.querySelector('[data-act=au-play]'); if (b) { b.innerHTML = I(a.paused ? 'play' : 'pause'); b.setAttribute('aria-label', a.paused ? 'Воспроизвести' : 'Пауза'); }
+  const s = p.querySelector('[data-au-seek]'); if (s && !s.matches(':active')) s.value = a.duration ? Math.round(a.currentTime / a.duration * 1000) : 0;
+  const t = p.querySelector('.au-time'); if (t) t.textContent = `${fmtSec(a.currentTime)} / ${fmtSec(a.duration)}`;
+}
+['timeupdate', 'loadedmetadata', 'play', 'pause', 'ended'].forEach(ev => document.addEventListener(ev, e => { if (e.target.matches?.('[data-au]')) auUI(e.target); }, true));
+document.addEventListener('ended', e => {
+  const a = e.target; if (!a.matches?.('[data-au]')) return; a.currentTime = 0; auUI(a);
+  audioPlayState.delete(a);
+  const p = a.closest('[data-player]'), max = +p.dataset.max; if (!max) return;
+  const k = kOf(p); if (playsOf(k) >= max) { p.querySelectorAll('button,input').forEach(x => { if (!x.classList.contains('au-speed')) x.disabled = true; }); const l = p.parentElement.querySelector('.au-left'); if (l) l.textContent = 'Прослушивания закончились'; }
+}, true);
+document.addEventListener('error', e => { if (e.target.matches?.('[data-au]')) { const p = e.target.closest('[data-player]'); const t = p?.querySelector('.au-time'); if (t) t.textContent = 'Файл не открывается'; } }, true);
+
+T.image = {
+  label: 'Картинка', icon: 'image', info: true,
+  def: () => ({ url: '', caption: '' }),
+  render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(ex.data.caption || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="small muted mt-s">${esc(ex.data.caption)}</p>` : ''}</div>`,
+  editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(ex.data.url.startsWith('data:') ? '' : ex.data.url)}" placeholder="https://…" data-keep="${ex.data.url.startsWith('data:') ? '1' : ''}"><input type="hidden" name="file" value="${esc(ex.data.url.startsWith('data:') ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><label class="label">Подпись</label><input class="input" name="caption" value="${esc(ex.data.caption)}"></div>`,
+  read: f => ({ url: f.url.value.trim() || f.file.value, caption: f.caption.value }),
+};
+
+const ytId = u => (String(u).match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/) || [])[1];
+T.video = {
+  label: 'Видео', icon: 'video', info: true,
+  def: () => ({ url: '' }),
+  render: ex => { const id = ytId(ex.data.url); return `<div class="media">${id ? `<div class="ratio"><iframe src="https://www.youtube-nocookie.com/embed/${id}" allowfullscreen loading="lazy" title="${esc(ex.title || 'Видео')}"></iframe></div>` : ex.data.url ? `<div class="ratio"><video src="${esc(ex.data.url)}" controls playsinline preload="metadata" aria-label="${esc(ex.title || 'Видео')}"></video></div>` : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или видеофайл')}${mediaCredit(ex.data.source)}</div>`; },
+  editor: ex => `<label class="label">Ссылка на YouTube или видеофайл</label><input class="input" name="url" value="${esc(ex.data.url)}" placeholder="https://www.youtube.com/watch?v=…"><input type="hidden" name="originalUrl" value="${esc(ex.data.url)}"><input type="hidden" name="mediaSource" value="${esc(ex.data.source || '')}">`,
+  read: f => ({ url: f.url.value.trim(), source: f.url.value.trim() === f.originalUrl.value ? f.mediaSource.value : '' }),
+};
+
+T.voice = {
+  label: 'Запись голоса', icon: 'mic', review: true,
+  def: () => ({ prompt: 'Расскажите о себе за 30 секунд.', limit: 30 }),
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><div class="rec">${st.d.audio ? `<audio controls src="${st.d.audio}" style="flex:1;min-width:0"></audio>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="grow b">Идёт запись · <span id="rec-t">0</span> / ${ex.data.limit} с</span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
+    ${st.inter ? (REC.k === st.k ? `<button class="btn danger sm" data-act="rec-stop">Остановить</button>` : `<button class="btn primary sm" data-act="rec-start">${I('mic', 's16')} ${st.d.audio ? 'Перезаписать' : 'Записать'}</button>`) : ''}</div>`,
+  editor: ex => `<label class="label">Что ученик должен сказать</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>`,
+  read: f => ({ prompt: f.prompt.value, limit: +f.limit.value }),
+  filled: d => !!d.audio,
+};
+
+T.essay = {
+  label: 'Эссе', icon: 'fileText', review: true,
+  def: () => ({ prompt: 'Напишите 5 предложений о своём дне.' }),
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><textarea class="input" data-essay rows="6" ${st.inter ? '' : 'disabled'} placeholder="Ваш ответ…" aria-label="Ответ">${esc(st.d.text || '')}</textarea><div class="hint" data-wc>${(st.d.text || '').trim().split(/\s+/).filter(Boolean).length} слов</div>`,
+  editor: ex => `<label class="label">Задание</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="hint">Эссе не проверяется автоматически: вы прочитаете ответ в уроке и оставите комментарий.</div>`,
+  read: f => ({ prompt: f.prompt.value }),
+  filled: d => !!(d.text || '').trim(),
+};
+
+T.photo = {
+  label: 'Фотоответ', icon: 'camera', review: true,
+  def: () => ({ prompt: 'Выполните задание в тетради и прикрепите фото.' }),
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p>${st.d.img ? `<div class="media mb"><img src="${st.d.img}" alt="Фото ответа" style="max-height:340px"></div>` : (!st.inter ? '<p class="small muted">Фото ещё не прикреплено</p>' : '')}${st.inter ? `<label class="btn sm">${I('camera', 's16')} ${st.d.img ? 'Заменить фото' : 'Прикрепить фото'}<input type="file" accept="image/*" data-photo hidden></label>` : ''}`,
+  editor: ex => `<label class="label">Задание для письменной работы</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="hint">Ученик выполнит задание на бумаге и прикрепит фото. Вы посмотрите его в уроке и оставите комментарий.</div>`,
+  read: f => ({ prompt: f.prompt.value }),
+  filled: d => !!d.img,
+};
+
+T.game = {
+  label: 'Игра', icon: 'game', game: true,
+  def: () => ({ game: 'quiz', words: [['cat', 'кот'], ['dog', 'собака'], ['house', 'дом'], ['apple', 'яблоко']] }),
+  render: (ex, st) => { const g = GAMES.find(x => x.id === ex.data.game) || GAMES[0]; return `<div class="game-ex"><div class="gart">${gameArt(g.id)}</div><div class="grow"><div class="b">${esc(g.title)}</div><div class="small muted">${ex.data.words.length} ${plural(ex.data.words.length, 'слово', 'слова', 'слов')} · ${esc(g.desc)}</div>${st.A?.done ? `<span class="badge ok mt-s">${I('check')} Сыграно: ${st.A.score} из ${st.A.total}</span>` : ''}</div>${st.ctx.mode !== 'view' ? `<button class="btn primary" data-act="ex-game">${I('play', 's16')} Играть</button>` : ''}</div>`; },
+  editor: ex => `<label class="label">Игра</label><select class="input" name="game">${GAMES.filter(g => g.play).map(g => `<option value="${g.id}" ${ex.data.game === g.id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</select><div class="field mt"><label class="label">Слова для игры</label><textarea class="input" name="lines" rows="6">${esc(ex.data.words.map(p => p.join(' — ')).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">слово — перевод</span>, минимум 4 слова. Перевод подставится сам для частых слов.</div></div>`,
+  read: f => ({ game: f.game.value, words: lines(f.lines.value).map(splitPair).map(([a, b]) => [a, b || autoTranslate(a)]) }),
+};
+
+T.divider = {
+  label: 'Разделяющая линия', icon: 'minus', info: true, noHead: true,
+  def: () => ({}), render: () => '<div class="wavy" role="separator"></div>', editor: () => '<p class="muted">У линии нет настроек.</p>', read: () => ({}),
+};
+
+const TEMPLATE_GROUPS = [
+  ['Слова и пропуски', ['gap_drag', 'gap_input', 'gap_select']],
+  ['Тесты', ['test', 'truefalse']],
+  ['Расставь по порядку', ['order_sentence', 'columns', 'order_text', 'unscramble', 'match']],
+  ['Медиа', ['image', 'video', 'audio']],
+  ['Голос и письмо', ['voice', 'essay', 'photo']],
+  ['Другое', ['game', 'words', 'note', 'divider']],
+  ['Скоро', ['@Тест на время|clock', '@Интерактивное видео|video', '@Диаграмма|target', '@PDF-документ|fileText', '@Wordwall|grid', '@Genially|layers']],
+];
+
+/* ---------- player ---------- */
+function draftFor(ex, k, A) {
+  if (!DR[k]) DR[k] = A?.v ? JSON.parse(JSON.stringify(A.v)) : (T[ex.type].init ? T[ex.type].init(ex) : {});
+  return DR[k];
+}
+function exState(ex, ctx) {
+  const t = T[ex.type], k = exKey(ex, ctx), A = getA(k, ctx);
+  const d = draftFor(ex, k, A);
+  const locked = ctx.mode === 'view' || ctx.finished;
+  let res = null, inter = !locked, reveal = !!ctx.showAns;
+  if (t.auto && A) { res = A.items; inter = false; if (ctx.mode !== 'view' && !A.ok && !ctx.noReveal) reveal = true; }
+  if (t.review && A?.review && !EDITING[k]) inter = false;
+  if (locked) inter = false;
+  return { k, A, d, res, inter, reveal, locked, ctx };
+}
+function commentBlock(ex, st) {
+  const t = T[ex.type]; if (!graded(ex)) return '';
+  const c = S.comments?.[st.k];
+  if (st.ctx.canComment) {
+    if (!st.A) return '';
+    return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Комментарий ученику</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea><div class="row mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить комментарий' : 'Отправить комментарий'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Ученик увидит комментарий под своим ответом</span>' : ''}</div></div>`;
+  }
+  if (c && st.ctx.mode !== 'preview') { const by = userById(c.by); return `<div class="t-comment">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Учитель')} <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${txt(c.text)}</div></div>`; }
+  return '';
+}
+function renderEx(ex, ctx, num) {
+  const t = T[ex.type]; if (!t) return '';
+  if (ex.hidden && !ctx.teacher) return '';
+  const original = ex;
+  if (LL_CLOUD && ctx.mode === 'view' && S.answers[exKey(ex, ctx)] && !ex.hidden) ex = cloudExercise(ex).ex;
+  const st = exState(ex, ctx); REG[st.k] = { ex: original, ctx, num };
+  const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
+  const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от учеников</span>` : ''}${tools}</div>` : '')
+    : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
+  let foot = '';
+  const A = st.A;
+  if (t.auto) {
+    if (ctx.mode === 'view') foot = A ? `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Верно' : I('x') + ` ${A.items.filter(Boolean).length} из ${A.items.length}`}</span><span class="xs muted">${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
+    else if (!A) foot = `<button class="btn primary sm" data-act="ex-check">${ctx.mode === 'student' ? I('send', 's16') + ' Отправить ответ' : I('check', 's16') + ' Проверить'}</button>`;
+    else foot = `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Всё верно' : `${A.items.filter(Boolean).length} из ${A.items.length} верно`}</span>${ctx.mode === 'student' ? '<span class="xs muted">Отправлено учителю</span>' : ''}`;
+  } else if (t.review) {
+    if (ctx.mode === 'view') foot = A?.review ? `<span class="badge indigo">${I('send')} Ответ получен · ${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
+    else if (A?.review && !EDITING[st.k]) foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span><button class="btn sm ghost" data-act="ex-retry">${I('edit', 's16')} Изменить ответ</button>`;
+    else foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить учителю</button><span class="xs muted">Проверяет учитель</span>`;
+  } else if (t.game && ctx.mode === 'view') foot = A?.done ? `<span class="badge ok">${I('check')} Сыграно ${A.score} из ${A.total}</span>` : '<span class="badge">Ещё не играл</span>';
+  const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
+  if (ctx.finished && !A && graded(ex)) foot = '<span class="badge">Пропущено</span>';
+  if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
+  return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
+}
+function refreshEx(k) {
+  const r = REG[k]; const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
+  if (!r || !el) return; el.outerHTML = renderEx(r.ex, r.ctx, r.num);
+}
+function renderExList(list, ctx, prefix = '') {
+  let n = 0;
+  return list.map(ex => { const t = T[ex.type]; const num = t?.noHead ? '' : (prefix ? prefix + '.' : '') + (++n); return renderEx(ex, ctx, num); }).join('');
+}
+const cloudSubmitting = new Set();
+async function sendCloudExercise(k, payload) {
+  const { ex, ctx } = REG[k];
+  const lid = lessonLoc(ex.id)?.lid;
+  if (!lid || cloudSubmitting.has(k) || ctx.finished || S.answers[k]) return;
+  cloudSubmitting.add(k);
+  const button = document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ex-foot button`);
+  if (button) button.disabled = true;
+  try {
+    const response = await Cloud.submit(ctx.cid, lid, ex.id, payload);
+    if (me()?.id !== ctx.who) return;
+    setA(k, ctx, response);
+    delete DR[k];
+    delete EDITING[k];
+    refreshEx(k); afterAnswer(ctx);
+    toast('Ответ отправлен учителю', 'ok');
+  } catch (error) { toast(cloudError(error), 'err'); }
+  finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
+}
+function checkEx(k) {
+  const entry = REG[k];
+  if (!entry || !T[entry.ex.type]?.auto || entry.ctx.mode === 'view') return;
+  const { ex, ctx } = entry;
+  if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, DR[k] || {});
+  if (ctx.mode === 'student') S = loadStore() || S;
+  const previous = getA(k, ctx);
+  if (previous) { delete DR[k]; refreshEx(k); afterAnswer(ctx); return; }
+  const d = DR[k] || {};
+  const items = T[ex.type].eval(ex, d);
+  setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), ok: ok(items), items, tries: 1, at: Date.now() });
+  delete EDITING[k];
+  refreshEx(k);
+  const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`); if (el) { el.classList.add(ok(items) ? 'flash-ok' : 'flash-bad'); setTimeout(() => el.classList.remove('flash-ok', 'flash-bad'), 900); }
+  toast(ok(items) ? 'Отлично, всё верно' : `Верно ${items.filter(Boolean).length} из ${items.length}`, ok(items) ? 'ok' : '');
+  afterAnswer(ctx);
+}
+function afterAnswer(ctx) {
+  if (ctx.mode !== 'student') return;
+  const p = $('#lesson-progress'); if (p && typeof lessonProgressHtml === 'function') p.outerHTML = lessonProgressHtml();
+}
+
+/* ---------- voice recording ---------- */
+const REC = { k: null, mr: null, timer: null, t: 0 };
+async function recStart(k) {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast('Запись недоступна в этом браузере', 'err'); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = []; const mr = new MediaRecorder(stream);
+    REC.k = k; REC.mr = mr; REC.t = 0; refreshEx(k);
+    const limit = REG[k].ex.data.limit || 30;
+    mr.ondataavailable = e => chunks.push(e.data);
+    mr.onstop = () => {
+      stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer);
+      const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+      const fr = new FileReader(); fr.onload = () => { DR[k] = { ...(DR[k] || {}), audio: fr.result }; REC.k = null; refreshEx(k); }; fr.readAsDataURL(blob);
+    };
+    mr.start();
+    REC.timer = setInterval(() => { REC.t++; const el = $('#rec-t'); if (el) el.textContent = REC.t; if (REC.t >= limit) recStop(); }, 1000);
+  } catch (e) { toast('Нет доступа к микрофону — разрешите его в браузере', 'err'); }
+}
+function recStop() { try { REC.mr?.state === 'recording' && REC.mr.stop(); } catch (e) { } }
+function readImage(file, maxSide = 1100) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, maxSide / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); resolve(c.toDataURL('image/jpeg', .74)); }; img.onerror = reject; img.src = fr.result; };
+    fr.onerror = reject; fr.readAsDataURL(file);
+  });
+}
+
+/* ---------- exercise actions ---------- */
+const kOf = el => el.closest('.ex')?.dataset.k;
+function refreshExerciseControl(k, selector, fallback = selector) {
+  refreshEx(k);
+  const exercise = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
+  (exercise?.querySelector(selector) || exercise?.querySelector(fallback))?.focus({ preventScroll: true });
+}
+function moveOrder(k, from, to, action) {
+  const order = DR[k]?.o;
+  if (!order || from === to || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
+  const [line] = order.splice(from, 1);
+  order.splice(to, 0, line);
+  if (!action) { refreshEx(k); return; }
+  const row = `[data-order-row="${to}"]`;
+  refreshExerciseControl(k, `${row} [data-act="${action}"]:enabled`, `${row} .order-tools button:enabled`);
+}
+let orderDrag = null;
+document.addEventListener('dragstart', event => {
+  const grip = event.target.closest?.('.order-grip');
+  if (!grip) return;
+  const row = grip.closest('[data-order-row]');
+  orderDrag = { k: kOf(row), from: Number(row.dataset.orderRow), list: row.parentElement };
+  row.classList.add('order-source');
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(orderDrag.from));
+});
+document.addEventListener('dragover', event => {
+  if (!orderDrag) return;
+  const row = event.target.closest?.('[data-order-row]');
+  const inList = row?.parentElement === orderDrag.list;
+  orderDrag.list.querySelector('.order-target')?.classList.remove('order-target');
+  if (!inList) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  if (Number(row.dataset.orderRow) !== orderDrag.from) row.classList.add('order-target');
+});
+function clearOrderDrag() {
+  orderDrag?.list.querySelectorAll('.order-source,.order-target').forEach(row => row.classList.remove('order-source', 'order-target'));
+  orderDrag = null;
+}
+document.addEventListener('drop', event => {
+  if (!orderDrag) return;
+  const row = event.target.closest?.('[data-order-row]');
+  const { k, from, list } = orderDrag;
+  clearOrderDrag();
+  if (row?.parentElement !== list) return;
+  event.preventDefault();
+  moveOrder(k, from, Number(row.dataset.orderRow));
+});
+document.addEventListener('dragend', clearOrderDrag);
+const EXACT = {
+  'gap-choice': el => {
+    const k = kOf(el), i = Number(el.dataset.gap);
+    (DR[k].g ||= {})[i] = el.dataset.word;
+    el.closest('.gap-menu').hidePopover();
+    refreshExerciseControl(k, `[data-gap-trigger="${i}"]`);
+  },
+  'ex-check': el => {
+    const k = kOf(el);
+    if (REG[k]?.ctx.mode === 'student' && navigator.locks) {
+      navigator.locks.request('levelline:auto-submission', () => checkEx(k));
+    } else checkEx(k);
+  },
+  'ex-retry': el => { const k = kOf(el); if (T[REG[k]?.ex.type]?.review) { EDITING[k] = true; refreshEx(k); } },
+  'ex-send': el => {
+    const k = kOf(el); const { ex, ctx } = REG[k]; const d = DR[k] || {};
+    if (!T[ex.type].filled(d)) { toast('Сначала выполните задание'); return; }
+    if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, d);
+    setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), review: true, at: Date.now() }); delete EDITING[k];
+    if (ctx.mode === 'student') { const c = cls_(ctx.cid); notify(c?.teacherId, `${me().name} ответил(а) на «${ex.title || T[ex.type].label}»`, '#/t/home?tab=answers'); save(); }
+    refreshEx(k); afterAnswer(ctx); toast('Ответ отправлен учителю', 'ok');
+  },
+  'cm-save': async el => {
+    const k = kOf(el); const box = el.closest('.ex'); const text = box.querySelector('[data-cm-input]').value.trim();
+    if (!text) { toast('Напишите комментарий'); return; }
+    if (LL_CLOUD) {
+      const [sid, cid, eid] = k.split('|');
+      el.disabled = true;
+      try { S.comments[k] = await Cloud.comment(cid, eid, sid, text); render(); toast('Комментарий отправлен ученику', 'ok'); }
+      catch (error) { toast(cloudError(error), 'err'); }
+      finally { el.disabled = false; }
+      return;
+    }
+    const { ex, ctx } = REG[k]; S.comments[k] = { text, at: Date.now(), by: me().id };
+    const [sid, cid] = k.split('|'); const c = cls_(cid); const loc = c ? lessonLoc(ex.id) : null;
+    notify(sid, `Учитель прокомментировал «${ex.title || T[ex.type].label}»`, loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home');
+    save(); render(); toast('Комментарий отправлен ученику', 'ok');
+  },
+  'cm-del': async el => {
+    const k = kOf(el);
+    if (LL_CLOUD) {
+      const [sid, cid, eid] = k.split('|');
+      try { await Cloud.comment(cid, eid, sid, null); }
+      catch (error) { toast(cloudError(error), 'err'); return; }
+    }
+    delete S.comments[k]; if (!LL_CLOUD) save(); render();
+  },
+  't-opt': el => { const k = kOf(el), { ex } = REG[k], d = DR[k]; const q = +el.dataset.q, o = +el.dataset.o; const multi = ex.data.qs[q].multi ?? ex.data.qs[q].opts.filter(x => x.c).length > 1; d.s ||= {}; let s = d.s[q] || []; s = multi ? (s.includes(o) ? s.filter(x => x !== o) : [...s, o]) : [o]; d.s[q] = s; refreshExerciseControl(k, `[data-act="t-opt"][data-q="${q}"][data-o="${o}"]`); },
+  'tf': el => { const k = kOf(el), d = DR[k]; (d.s ||= {})[el.dataset.i] = el.dataset.v === '1'; refreshExerciseControl(k, `.tf[data-i="${el.dataset.i}"][data-v="${el.dataset.v}"]`); },
+  'm-l': (el, event) => { const k = kOf(el), d = DR[k], i = +el.dataset.i; d.m ||= {}; if (d.m[i] != null) { delete d.m[i]; d.l = null; } else d.l = d.l === i ? null : i; refreshExerciseControl(k, event.detail === 0 && d.l != null ? '.m-r' : `.m-l[data-i="${i}"]`); },
+  'm-r': el => { const k = kOf(el), d = DR[k], i = +el.dataset.i; d.m ||= {}; const li = Object.keys(d.m).find(x => Number(d.m[x]) === i); if (li != null) delete d.m[li]; if (d.l != null) { d.m[d.l] = i; d.l = null; } refreshExerciseControl(k, `.m-r[data-i="${i}"]`); },
+  'dg-chip': el => { const k = kOf(el), d = DR[k], b = +el.dataset.b; d.sel = d.sel === b ? null : b; refreshExerciseControl(k, `[data-act="dg-chip"][data-b="${b}"]`); },
+  'dg-gap': el => { const k = kOf(el), d = DR[k], g = el.dataset.g; d.p ||= {}; if (d.sel != null) { for (const x in d.p) if (d.p[x] === d.sel) delete d.p[x]; d.p[g] = d.sel; d.sel = null; } else delete d.p[g]; refreshExerciseControl(k, `[data-act="dg-gap"][data-g="${g}"]`); },
+  'os-add': el => { const k = kOf(el), d = DR[k], s = el.dataset.s; d.b ||= {}; (d.b[s] ||= []).push(+el.dataset.w); refreshEx(k); },
+  'os-rm': el => { const k = kOf(el), d = DR[k], s = el.dataset.s; d.b[s].splice(+el.dataset.p, 1); refreshEx(k); },
+  'us-add': el => { const k = kOf(el), d = DR[k], i = el.dataset.i; d.b ||= {}; const arr = d.b[i] ||= []; const free = arr.findIndex(x => x == null); if (free >= 0) arr[free] = +el.dataset.l; else arr.push(+el.dataset.l); refreshEx(k); },
+  'us-rm': el => { const k = kOf(el), d = DR[k], i = el.dataset.i; const arr = d.b[i]; arr[+el.dataset.p] = null; while (arr.length && arr[arr.length - 1] == null) arr.pop(); refreshEx(k); },
+  'ot-up': el => moveOrder(kOf(el), +el.dataset.k, +el.dataset.k - 1, 'ot-up'),
+  'ot-down': el => moveOrder(kOf(el), +el.dataset.k, +el.dataset.k + 1, 'ot-down'),
+  'col-w': el => { const k = kOf(el), d = DR[k], w = +el.dataset.w; d.a ||= {}; if (d.a[w] != null) { delete d.a[w]; d.sel = null; } else d.sel = d.sel === w ? null : w; refreshEx(k); },
+  'col-c': el => { const k = kOf(el), d = DR[k]; if (d.sel == null) return; (d.a ||= {})[d.sel] = +el.dataset.c; d.sel = null; refreshEx(k); },
+  'rec-start': el => recStart(kOf(el)),
+  'rec-stop': () => recStop(),
+  'say': el => speak(el.dataset.t),
+  'au-play': el => {
+    const p = el.closest('[data-player]'), a = p.querySelector('[data-au]');
+    if (!a.paused) { a.pause(); return; }
+    $$('audio').forEach(x => x !== a && x.pause());
+    const k = kOf(p), max = +p.dataset.max;
+    const state = audioPlayState.get(a);
+    if (state === 'pending') return;
+    if (!max || state === 'started') { a.play().catch(() => toast('Не удалось воспроизвести файл', 'err')); return; }
+    if (playsOf(k) >= max) { toast('Прослушивания закончились'); return; }
+    audioPlayState.set(a, 'pending');
+    a.play().then(() => {
+      audioPlayState.set(a, 'started');
+      (S.plays ||= {})[k] = playsOf(k) + 1; save();
+      const left = p.parentElement.querySelector('.au-left'); if (left) { const rem = max - playsOf(k); left.textContent = rem > 0 ? `Можно прослушать ещё ${rem} из ${max}` : 'Это последнее прослушивание'; }
+    }).catch(() => { audioPlayState.delete(a); toast('Не удалось воспроизвести файл', 'err'); });
+  },
+  'au-back': el => { const a = el.closest('[data-player]').querySelector('[data-au]'); a.currentTime = Math.max(0, a.currentTime - 3); },
+  'au-speed': el => { const a = el.closest('[data-player]').querySelector('[data-au]'); const sp = [1, 1.25, 0.75]; const n = sp[(sp.indexOf(a.playbackRate) + 1) % sp.length]; a.playbackRate = n; el.textContent = String(n).replace('.', ',') + '×'; },
+  'w-add': el => { addWord(me().id, el.dataset.t, el.dataset.tr, currentLessonId()); const k = kOf(el); if (k) refreshEx(k); },
+  'ex-game': el => { const k = kOf(el); const { ex, ctx } = REG[k]; startGame(ex.data.game, ex.data.words.map(([t, tr]) => ({ term: t, tr })), { title: ex.title, onDone: (score, total) => { if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, { score, total }); if (ctx.mode !== 'view') { setA(k, ctx, { done: true, score, total, at: Date.now() }); refreshEx(k); afterAnswer(ctx); } } }); },
+};
+function positionGapMenu(menu) {
+  const trigger = menu.parentElement?.querySelector('.gap-trigger');
+  if (!trigger) return;
+  const anchor = trigger.getBoundingClientRect();
+  const view = window.visualViewport;
+  const left = (view?.offsetLeft ?? 0) + 8;
+  const right = (view?.offsetLeft ?? 0) + (view?.width ?? innerWidth) - 8;
+  const top = Math.max(view?.offsetTop ?? 0, $('.top')?.getBoundingClientRect().bottom ?? 0) + 8;
+  const nav = $('.bottom-nav');
+  const navTop = nav?.getBoundingClientRect().height ? nav.getBoundingClientRect().top : Infinity;
+  const bottom = Math.min((view?.offsetTop ?? 0) + (view?.height ?? innerHeight), navTop) - 8;
+  menu.style.maxWidth = `${Math.max(0, right - left)}px`;
+  const width = menu.getBoundingClientRect().width;
+  const gap = 6, naturalHeight = menu.scrollHeight + 2;
+  const below = bottom - Math.max(top, anchor.bottom + gap);
+  const above = Math.min(bottom, anchor.top - gap) - top;
+  const placeAbove = below < naturalHeight && above > below;
+  const height = Math.min(naturalHeight, Math.max(0, placeAbove ? above : below), 312);
+  const y = placeAbove ? Math.max(top, Math.min(bottom, anchor.top - gap) - height) : Math.max(top, anchor.bottom + gap);
+  menu.style.maxHeight = `${height}px`;
+  menu.style.left = `${Math.max(left, Math.min(anchor.left, right - width))}px`;
+  menu.style.top = `${y}px`;
+  menu.dataset.positioned = '';
+}
+document.addEventListener('toggle', event => {
+  const menu = event.target;
+  if (!menu.matches?.('.gap-menu')) return;
+  if (menu.matches(':popover-open')) positionGapMenu(menu);
+  else delete menu.dataset.positioned;
+}, true);
+let gapMenuFrame = 0;
+function scheduleGapMenuPosition(event) {
+  if (event.target.closest?.('.gap-menu') || gapMenuFrame) return;
+  gapMenuFrame = requestAnimationFrame(() => {
+    gapMenuFrame = 0;
+    const menu = $('.gap-menu:popover-open');
+    if (menu) positionGapMenu(menu);
+  });
+}
+window.addEventListener('scroll', scheduleGapMenuPosition, { capture: true, passive: true });
+window.addEventListener('resize', scheduleGapMenuPosition, { passive: true });
+window.visualViewport?.addEventListener('resize', scheduleGapMenuPosition, { passive: true });
+document.addEventListener('keydown', event => {
+  const trigger = event.target.closest('.gap-trigger[popovertarget]');
+  const menu = trigger ? document.getElementById(trigger.getAttribute('popovertarget')) : event.target.closest('.gap-menu');
+  if (menu && event.key === 'Enter' && event.target.matches('.gap-choice')) {
+    event.preventDefault();
+    event.target.click();
+    return;
+  }
+  if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const items = [...menu.querySelectorAll('button')];
+  if (!items.length) return;
+  event.preventDefault();
+  if (!menu.matches(':popover-open')) { menu.showPopover({ source: trigger }); positionGapMenu(menu); }
+  const current = items.indexOf(event.target);
+  let index = 0;
+  if (event.key === 'End' || (event.key === 'ArrowUp' && current < 0)) index = items.length - 1;
+  else if (event.key === 'ArrowUp') index = (current - 1 + items.length) % items.length;
+  else if (event.key === 'ArrowDown') index = (current + 1) % items.length;
+  items[index].focus();
+});
+function exInput(e) {
+  const el = e.target;
+  if (el.dataset.auSeek != null) { const a = el.closest('[data-player]').querySelector('[data-au]'); if (a.duration) a.currentTime = el.value / 1000 * a.duration; return; }
+  const k = el.closest('.ex')?.dataset.k; if (!k || !DR[k]) return;
+  if (el.dataset.gi != null) (DR[k].g ||= {})[el.dataset.gi] = el.value;
+  else if (el.dataset.essay != null) { DR[k].text = el.value; const wc = el.parentElement.querySelector('[data-wc]'); if (wc) wc.textContent = el.value.trim().split(/\s+/).filter(Boolean).length + ' слов'; }
+}
+async function exFile(e) {
+  const el = e.target; if (el.dataset.photo == null) return false;
+  const k = el.closest('.ex')?.dataset.k; const f = el.files[0]; if (!f || !k) return true;
+  try { DR[k].img = await readImage(f); refreshEx(k); } catch (err) { toast('Не удалось прочитать картинку', 'err'); }
+  return true;
+}
