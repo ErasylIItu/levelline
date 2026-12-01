@@ -51,7 +51,7 @@ function shell(content, opts = {}) {
 }
 
 /* ---------- auth pages ---------- */
-const AUI = { role: 'student', loginRole: null };
+const AUI = { role: 'student', loginRole: 'student' };
 let verificationEmail = '';
 let verificationRole = null;
 function authRolePicker(mode) {
@@ -294,7 +294,7 @@ const MAINACT = {
   'menu': () => { document.body.classList.toggle(compactMenu.matches ? 'menu-open' : 'menu-collapsed'); syncSidebar(); },
   'logout': async () => {
     if (!LL_CLOUD) { logout(); return; }
-    try { cloudRecovery = false; AUI.loginRole = null; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
+    try { cloudRecovery = false; AUI.loginRole = 'student'; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
     catch (error) { toast(cloudError(error), 'err'); }
   },
   'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; },
