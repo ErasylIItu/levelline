@@ -1,0 +1,357 @@
+'use strict';
+/* =========================================================
+   Teacher side + shared lesson layout
+   ========================================================= */
+const cls_ = id => S.classes.find(c => c.id === id);
+const lessonOf = id => S.lessons[id];
+const matOf = id => S.materials.find(m => m.id === id);
+const myClasses = (u = me()) => u.role === 'teacher' ? S.classes.filter(c => c.teacherId === u.id) : S.classes.filter(c => c.students.includes(u.id));
+const TYPE_LABEL = { individual: 'Индивидуальный', group: 'Групповой' };
+const TYPE_ICON = { individual: 'user', group: 'users' };
+function findEx(lesson, exId) { for (const s of lesson.sections) { const i = s.ex.findIndex(e => e.id === exId); if (i >= 0) return { list: s.ex, i, sid: s.id }; } return null; }
+function lessonLoc(exId) { for (const l of Object.values(S.lessons)) { const si = l.sections.findIndex(s => s.ex.some(e => e.id === exId)); if (si >= 0) return { lid: l.id, si }; } return null; }
+const secList = (lesson, sid) => lesson.sections.find(s => s.id === sid)?.ex;
+const coverEl = (c, size = '') => `<div class="cover ${size}" style="background:${c.color}">${I(c.type ? TYPE_ICON[c.type] : 'book')}</div>`;
+let CUR_LESSON = null; const currentLessonId = () => CUR_LESSON;
+
+function lessonStats(lesson, sid, cid) {
+  const ex = lesson.sections.flatMap(s => s.ex).filter(e => graded(e) && !e.hidden);
+  const done = ex.filter(e => answered(e, `${sid}|${cid}|${e.id}`)).length;
+  return { done, total: ex.length, pct: ex.length ? Math.round(done / ex.length * 100) : 0 };
+}
+function sectionDone(sec, sid, cid) { const ex = sec.ex.filter(e => graded(e) && !e.hidden); return ex.length > 0 && ex.every(e => answered(e, `${sid}|${cid}|${e.id}`)); }
+function pendingAnswers(u = me(), all = false) {
+  const out = [];
+  myClasses(u).forEach(c => c.lessons.forEach(cl => { const l = lessonOf(cl.id); if (!l) return; l.sections.forEach((s, si) => s.ex.forEach(ex => { if (!T[ex.type]?.review) return; c.students.forEach(sid => { const k = `${sid}|${c.id}|${ex.id}`; const a = S.answers[k]; if (!a?.review) return; const cm = S.comments[k]; const waiting = !cm || cm.at < a.at; if (all || waiting) out.push({ c, l, si, ex, sid, a, cm, waiting }); }); })); }));
+  return out.sort((x, y) => y.a.at - x.a.at);
+}
+
+/* ---------- shared lesson layout ---------- */
+function lessonView({ lesson, sec, ctx, base, editable = false, top = '', asideTop = '' }) {
+  CUR_LESSON = lesson.id;
+  base = base + (base.includes('?') ? '&' : '?');
+  const n = lesson.sections.length, idx = Math.min(Math.max(0, +sec || 0), Math.max(0, n - 1));
+  const s = lesson.sections[idx], list = s?.ex || [];
+  const tools = editable ? (ex => `<button class="btn icon sm ghost" data-act="ex-menu" data-l="${lesson.id}" data-e="${ex.id}" aria-label="Действия с упражнением" title="Действия">${I('more')}</button>`) : null;
+  const who = ctx.mode === 'student' || ctx.mode === 'view' ? ctx.who : null;
+  const toc = `<nav class="toc" aria-label="Секции урока"><div class="toc-head" data-act="toc-toggle">${I('list', 's16')} Секции урока</div>${lesson.sections.map((x, i) => { const done = who && sectionDone(x, who, ctx.cid); return `<a class="toc-item ${i === idx ? 'on' : ''} ${done && i !== idx ? 'done' : ''}" href="${base}s=${i}" ${i === idx ? 'aria-current="step"' : ''}><span class="n">${done && i !== idx ? I('check', 's16') : i + 1}</span><span class="grow">${esc(x.title)}</span></a>`; }).join('') || '<p class="small muted" style="padding:6px 10px">Секций пока нет</p>'}
+    ${editable ? `<button class="toc-item" data-act="sec-add" data-l="${lesson.id}"><span class="n" style="border-style:dashed">${I('plus', 's16')}</span>Добавить секцию</button>` : ''}</nav>`;
+  const body = `${top}<section class="lesson-card"><div class="lc-head"><span class="ex-num">${n ? idx + 1 : 0}</span><h2>${esc(s ? s.title : 'Пустой урок')}</h2>${editable && s ? `<button class="btn icon sm ghost" data-act="sec-rename" data-l="${lesson.id}" data-s="${s.id}" aria-label="Переименовать секцию" title="Переименовать">${I('edit')}</button><button class="btn icon sm ghost" data-act="sec-del" data-l="${lesson.id}" data-s="${s.id}" aria-label="Удалить секцию" title="Удалить секцию">${I('trash')}</button>` : ''}</div>
+    ${!s ? emptyBox('layers', 'В уроке нет секций', editable ? 'Добавьте первую секцию в оглавлении.' : 'Учитель ещё не наполнил урок.') : ''}
+    ${renderExList(list, { ...ctx, tools }, String(idx + 1))}
+    ${s && !list.filter(e => !e.hidden || ctx.teacher).length && !editable ? emptyBox('inbox', 'Здесь пока пусто', 'В этой секции нет упражнений.') : ''}
+    ${editable && s ? `<a class="add-ex" href="#/t/templates/${lesson.id}/${s.id}">${I('plus')} Добавить упражнение</a>` : ''}
+    ${n ? `<div class="pager">${idx > 0 ? `<a class="btn" href="${base}s=${idx - 1}">${I('left', 's16')} Назад</a>` : ''}<span class="small b muted">${idx + 1} из ${n}</span><span class="grow"></span>${idx < n - 1 ? `<a class="btn primary" href="${base}s=${idx + 1}">Далее ${I('right', 's16')}</a>` : (ctx.mode === 'student' ? `<a class="btn primary" href="#/s/home">${I('check', 's16')} Завершить</a>` : '')}</div>` : ''}
+  </section>`;
+  return `<div class="lesson-wrap"><div>${body}</div><aside class="lesson-aside">${asideTop}${toc}</aside></div>`;
+}
+
+/* ---------- teacher: cabinet ---------- */
+function viewTHome(q) {
+  const u = me(), tab = q.tab || 'today', classes = myClasses(u), cids = classes.map(c => c.id);
+  const pend = pendingAnswers(u);
+  const students = [...new Set(classes.flatMap(c => c.students))].map(userById).filter(Boolean);
+  const hour = new Date().getHours(); const hello = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
+  let body = '';
+  if (tab === 'today') {
+    body = `<div class="grid g4 mb"><a class="stat" href="#/t/classes"><div class="ibox">${I('cap')}</div><div><div class="k">Классы</div><div class="v">${classes.length}</div></div></a><a class="stat" href="#/t/students"><div class="ibox indigo">${I('users')}</div><div><div class="k">Ученики</div><div class="v">${students.length}</div></div></a><a class="stat" href="#/t/home?tab=answers"><div class="ibox rose">${I('msg')}</div><div><div class="k">Ждут комментария</div><div class="v">${pend.length}</div></div></a><a class="stat" href="#/t/materials"><div class="ibox accent">${I('book')}</div><div><div class="k">Материалы</div><div class="v">${S.materials.filter(m => m.ownerId === u.id).length}</div></div></a></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start">
+      <div class="card" style="grid-column:span 2;min-width:0"><div class="card-head"><h2>Мои классы</h2><a class="btn sm ghost" href="#/t/classes">Все классы ${I('right', 's16')}</a></div>${classes.length ? classes.slice(0, 5).map(c => { const open = c.lessons.filter(x => x.open); let sum = 0, n = 0; open.forEach(x => c.students.forEach(sid => { sum += lessonStats(lessonOf(x.id), sid, c.id).pct; n++; })); const pct = n ? Math.round(sum / n) : 0; const na = pend.filter(p => p.c.id === c.id).length; return `<div class="list-row">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div><div class="meta">${c.students.length} ${plural(c.students.length, 'ученик', 'ученика', 'учеников')} · открыто ${open.length} из ${c.lessons.length} ${plural(c.lessons.length, 'урока', 'уроков', 'уроков')}</div></div>${na ? `<span class="badge warn">${I('msg')} ${na}</span>` : ''}<div style="width:120px"><div class="row gap-s"><div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div></div><a class="btn sm" href="#/t/class/${c.id}">Открыть</a></div>`; }).join('') : emptyBox('cap', 'Пока нет классов', 'Создайте класс и пригласите учеников по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новый класс</button>`)}</div>
+      <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pend.length ? `<span class="badge bad">${pend.length}</span>` : ''}</div>${pend.length ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(p.ex.title || T[p.ex.type].label)} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Когда ученики выполнят эссе, запись голоса или фотоответ, они появятся здесь.</p>`}</div>
+    </div>`;
+  } else if (tab === 'answers') {
+    const showAll = q.f === 'all'; const list = pendingAnswers(u, showAll);
+    body = `<div class="row wrap gap-s mb"><a class="chip ${!showAll ? 'on' : ''}" href="#/t/home?tab=answers">Ждут комментария · ${pend.length}</a><a class="chip ${showAll ? 'on' : ''}" href="#/t/home?tab=answers&f=all">Все ответы</a></div>
+      <p class="small muted mb">Эссе, записи голоса и фотоответы ученики выполняют прямо в уроке. Откройте ответ и оставьте комментарий — ученик увидит его под своим заданием.</p>
+      <div class="card">${list.length ? list.map(p => { const st = userById(p.sid); return `<div class="list-row">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)} <span class="muted" style="font-weight:500">· ${esc(p.ex.title || T[p.ex.type].label)}</span></div><div class="meta">${esc(p.c.title)} · ${esc(p.l.title)} · ${ago(p.a.at)}</div></div><span class="badge">${I(T[p.ex.type].icon)} ${T[p.ex.type].label}</span>${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : `<span class="badge ok">${I('check')} Прокомментировано</span>`}<a class="btn sm ${p.waiting ? 'primary' : ''}" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">Открыть</a></div>`; }).join('') : emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', 'Когда ученики пришлют эссе, голос или фото, ответы появятся здесь.')}</div>`;
+  } else {
+    const rows = students.map(st => { const cs = classes.filter(c => c.students.includes(st.id)); let done = 0, total = 0; cs.forEach(c => c.lessons.filter(x => x.open).forEach(x => { const s = lessonStats(lessonOf(x.id), st.id, c.id); done += s.done; total += s.total; })); const act = Object.keys(S.activity[st.id] || {}).sort().pop(); return { st, done, total, pct: total ? Math.round(done / total * 100) : 0, act }; });
+    body = students.length ? `<div class="card" style="padding:8px 8px 0;overflow:auto"><table class="t"><thead><tr><th>Ученик</th><th style="width:34%">Прогресс по открытым урокам</th><th>Слов</th><th>Серия</th><th>Активность</th></tr></thead><tbody>${rows.map(r => `<tr><td><div class="row">${avatar(r.st, 'sm')}<span class="b">${esc(r.st.name)}</span></div></td><td><div class="row"><div class="bar grow"><i style="width:${r.pct}%"></i></div><span class="small b">${r.pct}%</span></div><div class="xs muted">${r.done} из ${r.total} заданий</div></td><td>${(S.words[r.st.id] || []).length}</td><td><span class="row gap-s">${I('flame', 's16')} ${streak(r.st.id)}</span></td><td class="small muted">${r.act ? fmtDate(r.act) : 'нет активности'}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('users', 'Пока нет учеников', 'Пригласите учеников в класс — их прогресс появится здесь.');
+  }
+  return `${pageHead(`${hello}, ${esc(u.name.split(' ')[0])}`, 'Классы, ученики и новые ответы — на одной странице.', `<button class="btn" data-act="class-new">${I('plus', 's16')} Новый класс</button><a class="btn primary" href="#/t/materials">${I('book', 's16')} Материалы</a>`)}
+    <div class="tabs" role="tablist">${[['today', 'dash', 'Сегодня'], ['answers', 'msg', 'Ответы учеников'], ['progress', 'target', 'Прогресс']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/home?tab=${k}" role="tab">${I(ic, 's16')} ${l}${k === 'answers' && pend.length ? ` <span class="badge bad">${pend.length}</span>` : ''}</a>`).join('')}</div>${body}`;
+}
+
+/* ---------- teacher: classes ---------- */
+const CUI = { f: 'all', view: 'list', q: '' };
+function viewClasses() {
+  const list = myClasses().filter(c => (CUI.f === 'all' || c.type === CUI.f) && (!CUI.q || norm(c.title).includes(norm(CUI.q))));
+  const meta = c => `<span class="badge">${I(TYPE_ICON[c.type])} ${TYPE_LABEL[c.type]}</span><span class="badge">${I('users')} ${c.students.length}</span><span class="badge">${I('book')} ${c.lessons.length} ${plural(c.lessons.length, 'урок', 'урока', 'уроков')}</span>`;
+  return `${pageHead('Классы', 'Группы и индивидуальные занятия.', `<button class="btn primary" data-act="class-new">${I('plus', 's16')} Новый класс</button>`)}
+    <div class="row wrap mb"><div class="search grow" style="min-width:220px">${I('search')}<input class="input" id="c-q" placeholder="Поиск классов" value="${esc(CUI.q)}" aria-label="Поиск классов"></div><div class="row wrap gap-s">${[['all', 'Все'], ['individual', 'Индивидуальные'], ['group', 'Групповые']].map(([k, l]) => `<button class="chip ${CUI.f === k ? 'on' : ''}" data-act="c-f" data-f="${k}">${l}</button>`).join('')}</div><div class="seg" role="group" aria-label="Вид"><button class="${CUI.view === 'list' ? 'on' : ''}" data-act="c-view" data-v="list" aria-label="Списком">${I('list', 's16')}</button><button class="${CUI.view === 'grid' ? 'on' : ''}" data-act="c-view" data-v="grid" aria-label="Плиткой">${I('grid', 's16')}</button></div></div>
+    ${!list.length ? emptyBox('cap', CUI.q || CUI.f !== 'all' ? 'Ничего не нашлось' : 'Пока нет классов', 'Создайте первый класс и пригласите учеников по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новый класс</button>`) :
+      CUI.view === 'list' ? list.map(c => `<div class="cls">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div><div class="row wrap gap-s mt-s">${meta(c)}</div></div><a class="btn" href="#/t/class/${c.id}">Открыть ${I('right', 's16')}</a></div>`).join('')
+        : `<div class="cls-grid">${list.map(c => `<a class="tile" href="#/t/class/${c.id}"><div class="art" style="background:${c.color}">${I(TYPE_ICON[c.type])}</div><div class="body"><div class="b">${esc(c.title)}</div><div class="row wrap gap-s">${meta(c)}</div></div></a>`).join('')}</div>`}`;
+}
+function classNewModal(step = 1, type = null) {
+  if (step === 1) {
+    openModal(`<h2>Новый класс</h2><p class="muted">Выберите формат занятий.</p><div class="col mt">
+      <button class="opt" data-act="class-type" data-t="individual" style="padding:14px"><span class="ibox">${I('user')}</span><span class="grow"><span class="b">Индивидуальный</span><span class="small muted" style="display:block;font-weight:500">Личный класс для занятий один на один</span></span>${I('right')}</button>
+      <button class="opt" data-act="class-type" data-t="group" style="padding:14px"><span class="ibox indigo">${I('users')}</span><span class="grow"><span class="b">Групповой</span><span class="small muted" style="display:block;font-weight:500">Группа учеников с общими уроками</span></span>${I('right')}</button></div>`);
+    return;
+  }
+  const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+  openModal(`<h2 class="row"><button class="btn icon sm ghost" data-act="class-new" aria-label="Назад">${I('back')}</button>${TYPE_LABEL[type]} класс</h2><form id="cn"><div class="field mt"><label class="label" for="cn-t">Название</label><input class="input" id="cn-t" name="title" placeholder="Например, Английский A1 · утро" required autofocus></div>
+    <div class="field"><span class="label">Цвет обложки</span><div class="row wrap gap-s">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${c};display:block"></span></label>`).join('')}</div></div>
+    <div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">Создать класс</button></div></form>`);
+  $('#cn').onsubmit = e => { e.preventDefault(); const f = e.target; const c = { id: uid('c'), teacherId: me().id, type, title: f.title.value.trim(), color: f.color.value, students: [], lessons: [], settings: { hideAnswers: false }, created: Date.now() }; S.classes.push(c); save(); closeModal(); location.hash = '#/t/class/' + c.id; toast('Класс создан', 'ok'); };
+}
+
+function viewClass(cid, q) {
+  const c = cls_(cid); if (!c) return emptyBox('inbox', 'Класс не найден', 'Возможно, он был удалён.', '<a class="btn mt" href="#/t/classes">К классам</a>');
+  const tab = q.tab || 'overview';
+  const head = `${crumbs([['Классы', '#/t/classes'], [c.title]])}<div class="row gap-l mb">${coverEl(c, 'lg')}<div class="grow"><h1>${esc(c.title)}</h1><div class="row wrap gap-s mt-s"><span class="badge">${I(TYPE_ICON[c.type])} ${TYPE_LABEL[c.type]}</span><span class="badge">${I('users')} ${c.students.length} ${plural(c.students.length, 'ученик', 'ученика', 'учеников')}</span><span class="badge">${I('book')} ${c.lessons.length} ${plural(c.lessons.length, 'урок', 'урока', 'уроков')}</span></div></div></div>
+    <div class="tabs" role="tablist">${[['overview', 'book', 'Уроки'], ['students', 'users', 'Ученики'], ['settings', 'gear', 'Настройки']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/class/${cid}?tab=${k}" role="tab">${I(ic, 's16')} ${l}</a>`).join('')}</div>`;
+  let body = '';
+  if (tab === 'overview') {
+    body = `${!c.students.length ? `<div class="panel tint row mb"><div class="ibox" style="background:var(--surface)">${I('user')}</div><div class="grow"><div class="b">В классе пока нет учеников</div><div class="small muted">Добавьте ученика по email — он увидит открытые уроки у себя в кабинете.</div></div><a class="btn primary" href="#/t/class/${cid}?tab=students">Добавить ученика</a></div>` : ''}
+    <div class="card"><div class="card-head"><h2>Уроки класса</h2><button class="btn sm" data-act="class-add-lessons" data-c="${cid}">${I('plus', 's16')} Добавить уроки</button></div>
+    ${c.lessons.length ? c.lessons.map((cl, i) => {
+      const l = lessonOf(cl.id); if (!l) return '';
+      const st = c.students.map(sid => lessonStats(l, sid, cid)); const avg = st.length ? Math.round(st.reduce((a, b) => a + b.pct, 0) / st.length) : 0;
+      const newAns = pendingAnswers().filter(p => p.c.id === cid && p.l.id === cl.id).length;
+      return `<div class="lesson-row"><span class="num ${cl.passed ? 'ok' : ''}">${cl.passed ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b">${esc(l.title)}</div><div class="row wrap gap-s mt-s">${cl.open ? `<span class="badge ok">${I('eye')} Открыт</span>` : `<span class="badge">${I('lock')} Закрыт</span>`}${cl.open && c.students.length ? `<span class="badge brand">Выполнено ${avg}%</span>` : ''}${newAns ? `<span class="badge warn">${I('msg')} ${newAns} ${plural(newAns, 'новый ответ', 'новых ответа', 'новых ответов')}</span>` : ''}${cl.passed ? `<span class="badge ok">${I('check')} Пройден</span>` : ''}</div></div>
+        ${sw(cl.open, 'cl-open', `data-c="${cid}" data-l="${cl.id}" title="Открыт ученикам"`, 'Открыт ученикам')}
+        <a class="btn sm" href="#/t/view/${cid}/${cl.id}">${I('eye', 's16')} Ответы</a>
+        <button class="btn icon sm ghost" data-act="cl-menu" data-c="${cid}" data-l="${cl.id}" aria-label="Действия с уроком">${I('more')}</button></div>`;
+    }).join('') : emptyBox('book', 'В классе пока нет уроков', 'Добавьте уроки из своих материалов.', `<button class="btn primary mt" data-act="class-add-lessons" data-c="${cid}">${I('plus', 's16')} Добавить уроки</button>`)}
+    <p class="hint mt">Переключатель открывает урок ученикам. В «Ответах» видно, что сделал каждый ученик, и там же можно оставить комментарий.</p></div>`;
+  } else if (tab === 'students') {
+    body = `<div class="card"><div class="card-head"><h2>Ученики</h2><button class="btn sm" data-act="st-pick" data-c="${cid}">${I('users', 's16')} Из своих учеников</button><button class="btn sm primary" data-act="st-add" data-c="${cid}">${I('plus', 's16')} Добавить по email</button></div>
+    ${c.students.length ? c.students.map(sid => { const st = userById(sid); let done = 0, total = 0; c.lessons.filter(x => x.open).forEach(x => { const s = lessonStats(lessonOf(x.id), sid, cid); done += s.done; total += s.total; }); const pct = total ? Math.round(done / total * 100) : 0; return `<div class="list-row">${avatar(st)}<div class="grow"><div class="b">${esc(st?.name)}</div><div class="meta">${esc(st?.email)}</div></div><div style="width:160px"><div class="row gap-s"><div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div><div class="xs muted">${done} из ${total} заданий</div></div><span class="badge" title="Слов в словаре">${I('translate')} ${(S.words[sid] || []).length}</span><button class="btn icon sm ghost" data-act="st-remove" data-c="${cid}" data-s="${sid}" aria-label="Убрать из класса" title="Убрать из класса">${I('x')}</button></div>`; }).join('') : emptyBox('user', 'Учеников пока нет', 'Добавьте первого ученика по email.')}</div>`;
+  } else {
+    body = `<div class="card" style="max-width:640px"><form id="cs"><div class="field"><label class="label" for="cs-t">Название</label><input class="input" id="cs-t" name="title" value="${esc(c.title)}"></div>
+      <div class="field"><label class="label" for="cs-ty">Формат</label><select class="input" id="cs-ty" name="type"><option value="individual" ${c.type === 'individual' ? 'selected' : ''}>Индивидуальный</option><option value="group" ${c.type === 'group' ? 'selected' : ''}>Групповой</option></select></div>
+      <div class="field"><span class="label">Цвет обложки</span><div class="row wrap gap-s">${COLORS.map(x => `<label><input type="radio" name="color" value="${x}" ${c.color === x ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${x};display:block"></span></label>`).join('')}</div></div>
+      <div class="list-row mb"><div class="grow"><div class="b">Скрывать правильные ответы</div><div class="meta">Ученики не увидят правильные ответы, даже когда закончатся попытки.</div></div>${sw(c.settings.hideAnswers, 'cs-hide', `data-c="${cid}"`, 'Скрывать правильные ответы')}</div>
+      <button class="btn primary">Сохранить изменения</button></form></div>
+      <div class="card" style="max-width:640px"><h3 style="color:var(--bad)">Удаление класса</h3><p class="small muted mt-s">Класс, его ответы и комментарии удалятся навсегда. Уроки останутся в материалах.</p><button class="btn danger sm mt" data-act="class-del" data-c="${cid}">${I('trash', 's16')} Удалить класс</button></div>`;
+  }
+  return head + body;
+}
+function classAfter() {
+  const f = $('#cs'); if (f) f.onsubmit = e => { e.preventDefault(); const c = cls_(route().parts[2]); c.title = f.title.value.trim() || c.title; c.type = f.type.value; c.color = f.color.value; save(); toast('Изменения сохранены', 'ok'); render(); };
+  const q = $('#c-q'); if (q) q.oninput = () => { CUI.q = q.value; const p = q.selectionStart; render(); const q2 = $('#c-q'); q2.focus(); q2.setSelectionRange(p, p); };
+}
+function addLessonsModal(cid) {
+  const c = cls_(cid), mats = S.materials.filter(m => m.ownerId === me().id);
+  openModal(`<h2>Добавить уроки</h2><p class="small muted">Отметьте уроки из своих материалов. Они появятся в классе закрытыми — откройте их, когда будете готовы.</p><div class="mt" style="max-height:52vh;overflow:auto">${mats.map(m => `<div class="sec-title">${esc(m.title)}</div>${m.lessons.map(lid => { const l = lessonOf(lid); const has = c.lessons.some(x => x.id === lid); return `<label class="list-row" style="cursor:pointer"><input type="checkbox" class="check" value="${lid}" ${has ? 'checked disabled' : ''}><span class="grow b">${esc(l.title)}</span>${has ? '<span class="badge">уже в классе</span>' : ''}</label>`; }).join('')}`).join('') || emptyBox('book', 'Нет материалов', 'Сначала создайте материал с уроками.', '<a class="btn primary mt" href="#/t/materials">К материалам</a>')}</div>
+    <div class="modal-actions"><button class="btn" data-act="modal-close">Отмена</button><button class="btn primary" id="al-ok">Добавить</button></div>`);
+  $('#al-ok').onclick = () => { const ids = $$('.modal input[type=checkbox]:checked:not(:disabled)').map(x => x.value); ids.forEach(id => c.lessons.push({ id, open: false, passed: null })); save(); closeModal(); render(); if (ids.length) toast(`Добавлено уроков: ${ids.length}`, 'ok'); };
+}
+function addStudentModal(cid) {
+  openModal(`<h2>Добавить ученика</h2><p class="small muted">Если этой почты ещё нет на платформе, создадим аккаунт ученика с временным паролем <span class="syntax">demo123</span>.</p><form id="as"><div class="field mt"><label class="label" for="as-n">Имя</label><input class="input" id="as-n" name="name" placeholder="Имя ученика" autofocus></div><div class="field"><label class="label" for="as-e">Почта</label><input class="input" id="as-e" name="email" type="email" placeholder="student@example.com" required></div>
+    ${cid ? '' : `<div class="field"><label class="label" for="as-c">Класс</label><select class="input" id="as-c" name="cid">${myClasses().map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('')}</select></div>`}
+    <div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">Добавить</button></div></form>`);
+  $('#as').onsubmit = e => {
+    e.preventDefault(); const f = e.target; const email = f.email.value.trim(); const target = cid || f.cid?.value;
+    let u = S.users.find(x => norm(x.email) === norm(email));
+    if (u && u.role !== 'student') { toast('Эта почта принадлежит учителю', 'err'); return; }
+    let created = false;
+    if (!u) { u = { id: uid('u'), role: 'student', name: f.name.value.trim() || email.split('@')[0], email, pass: pwHash('demo123', email), color: colorFor(email), created: Date.now() }; S.users.push(u); created = true; }
+    const c = cls_(target); if (c && !c.students.includes(u.id)) { c.students.push(u.id); notify(u.id, `Вас добавили в класс «${c.title}»`, '#/s/home'); }
+    save(); closeModal(); render(); toast(created ? `Аккаунт создан: ${email} · пароль demo123` : 'Ученик добавлен', 'ok');
+  };
+}
+
+/* ---------- teacher: students ---------- */
+function viewStudents() {
+  const classes = myClasses(); const ids = [...new Set(classes.flatMap(c => c.students))];
+  return `${pageHead('Ученики', 'Все ваши ученики. Добавьте нового по email или откройте его класс.', `<button class="btn primary" data-act="st-add">${I('plus', 's16')} Добавить ученика</button>`)}
+    <div class="card">${ids.length ? ids.map(id => { const u = userById(id); const cs = classes.filter(c => c.students.includes(id)); return `<div class="list-row">${avatar(u)}<div class="grow"><div class="b">${esc(u.name)}</div><div class="meta">${esc(u.email)}</div></div><div class="row wrap gap-s">${cs.map(c => `<a class="badge brand" href="#/t/class/${c.id}">${esc(c.title)}</a>`).join('')}</div><span class="badge" title="Дней подряд">${I('flame')} ${streak(id)}</span></div>`; }).join('') : emptyBox('users', 'Учеников пока нет', 'Добавьте ученика по email — он сразу попадёт в выбранный класс.')}</div>`;
+}
+
+/* ---------- teacher: materials ---------- */
+function viewMaterials() {
+  const mats = S.materials.filter(m => m.ownerId === me().id);
+  return `${pageHead('Материалы', 'Ваша библиотека курсов и уроков. Один материал можно использовать в любом классе.', `<button class="btn primary" data-act="mat-new">${I('plus', 's16')} Создать материал</button>`)}
+    ${mats.length ? `<div class="cls-grid">${mats.map(m => { const nEx = m.lessons.reduce((a, lid) => a + (lessonOf(lid)?.sections.reduce((x, s) => x + s.ex.length, 0) || 0), 0); return `<a class="tile" href="#/t/material/${m.id}"><div class="art" style="background:${m.color}">${I('bookOpen')}</div><div class="body"><div class="b">${esc(m.title)}</div><p class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(m.desc || 'Без описания')}</p><div class="foot-meta"><span>${m.lessons.length} ${plural(m.lessons.length, 'урок', 'урока', 'уроков')} · ${nEx} упражн.</span></div></div></a>`; }).join('')}</div>` : emptyBox('book', 'Пока нет материалов', 'Создайте материал и наполните его уроками — потом добавьте его в любой класс.', `<button class="btn primary mt" data-act="mat-new">${I('plus', 's16')} Создать материал</button>`)}`;
+}
+function matModal(m = null) {
+  openModal(`<h2>${m ? 'Редактировать материал' : 'Новый материал'}</h2><form id="mf"><div class="field mt"><label class="label" for="mf-t">Название</label><input class="input" id="mf-t" name="title" value="${esc(m?.title || '')}" placeholder="Например, Английский A1" required autofocus></div><div class="field"><label class="label" for="mf-d">Описание</label><textarea class="input" id="mf-d" name="desc" rows="3" placeholder="О чём этот материал и для кого">${esc(m?.desc || '')}</textarea></div><div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">${m ? 'Сохранить' : 'Создать'}</button></div></form>`);
+  $('#mf').onsubmit = e => {
+    e.preventDefault(); const f = e.target;
+    if (m) { m.title = f.title.value; m.desc = f.desc.value; save(); closeModal(); render(); return; }
+    const lid = uid('l'); const nm = { id: uid('m'), ownerId: me().id, title: f.title.value.trim(), desc: f.desc.value, lessons: [lid], color: COLORS[Math.floor(Math.random() * COLORS.length)], created: Date.now() };
+    S.lessons[lid] = { id: lid, materialId: nm.id, title: 'Урок 1', sections: [{ id: uid('s'), title: 'Секция 1', ex: [] }] };
+    S.materials.push(nm); save(); closeModal(); location.hash = '#/t/material/' + nm.id; toast('Материал создан', 'ok');
+  };
+}
+function viewMaterial(mid) {
+  const m = matOf(mid); if (!m) return emptyBox('book', 'Материал не найден', '', '<a class="btn mt" href="#/t/materials">К материалам</a>');
+  return `${crumbs([['Материалы', '#/t/materials'], [m.title]])}
+    <div class="row gap-l mb" style="align-items:flex-start"><div class="cover lg" style="background:${m.color}">${I('bookOpen')}</div><div class="grow"><h1>${esc(m.title)}</h1><p class="muted mt-s" style="max-width:640px">${esc(m.desc || 'Без описания')}</p><div class="row wrap mt"><button class="btn sm" data-act="mat-edit" data-m="${mid}">${I('edit', 's16')} Редактировать</button><button class="btn sm" data-act="mat-to-class" data-m="${mid}">${I('cap', 's16')} Добавить в класс</button><button class="btn sm ghost" data-act="mat-del" data-m="${mid}">${I('trash', 's16')} Удалить</button></div></div></div>
+    <div class="card"><div class="card-head"><h2>Уроки</h2><button class="btn sm primary" data-act="les-add" data-m="${mid}">${I('plus', 's16')} Добавить урок</button></div>
+    ${m.lessons.map((lid, i) => { const l = lessonOf(lid); const nEx = l.sections.reduce((a, s) => a + s.ex.length, 0); return `<div class="lesson-row"><span class="num">${i + 1}</span><div class="grow"><a class="b" href="#/t/lesson/${lid}">${esc(l.title)}</a><div class="meta">${l.sections.length} ${plural(l.sections.length, 'секция', 'секции', 'секций')} · ${nEx} ${plural(nEx, 'упражнение', 'упражнения', 'упражнений')}</div></div><button class="btn icon sm ghost" data-act="les-up" data-m="${mid}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Выше">${I('up')}</button><button class="btn icon sm ghost" data-act="les-rename" data-l="${lid}" aria-label="Переименовать" title="Переименовать">${I('edit')}</button><button class="btn icon sm ghost" data-act="les-del" data-m="${mid}" data-l="${lid}" aria-label="Удалить урок" title="Удалить">${I('trash')}</button><a class="btn sm" href="#/t/lesson/${lid}">Открыть редактор</a></div>`; }).join('')}</div>`;
+}
+
+/* ---------- teacher: lesson editor ---------- */
+const LUI = { answers: true };
+function viewLessonEditor(lid, q) {
+  const l = lessonOf(lid); if (!l) return emptyBox('book', 'Урок не найден', '');
+  const m = matOf(l.materialId);
+  const top = `${crumbs([['Материалы', '#/t/materials'], [m?.title || 'Материал', '#/t/material/' + m?.id], [l.title]])}<div class="page-head"><div class="row"><h1>${esc(l.title)}</h1><button class="btn icon sm ghost" data-act="les-rename" data-l="${lid}" aria-label="Переименовать урок">${I('edit')}</button></div><div class="actions"><button class="btn sm ${LUI.answers ? 'soft' : ''}" data-act="ans-toggle" aria-pressed="${LUI.answers}">${I(LUI.answers ? 'eye' : 'eyeoff', 's16')} Правильные ответы</button></div></div>`;
+  return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx: { who: 'pv', cid: 'ed', mode: 'preview', teacher: true, showAns: LUI.answers }, base: `#/t/lesson/${lid}`, editable: true });
+}
+const MOCK = {
+  gap_drag: '<div class="mk-row" style="justify-content:center"><span class="mk-w on">are</span><span class="mk-w">is</span></div><div class="mk-row" style="justify-content:center">You <span class="mk-gap"></span> great</div>',
+  gap_input: '<div class="mk-row" style="justify-content:center">You <span class="mk-gap" style="border-color:var(--brand)"></span> amazing</div>',
+  gap_select: '<div class="mk-row" style="justify-content:center">You <span class="mk-w">are ▾</span> amazing</div>',
+  test: '<div style="width:100%" class="col gap-s"><div class="mk-row"><span class="mk-dot on"></span><span class="mk-line" style="width:70%;background:var(--brand)"></span></div><div class="mk-row"><span class="mk-dot"></span><span class="mk-line" style="width:55%"></span></div><div class="mk-row"><span class="mk-dot"></span><span class="mk-line" style="width:62%"></span></div></div>',
+  truefalse: '<span class="mk-w on">True</span><span class="mk-w">False</span>',
+  order_sentence: '<span class="mk-w">You</span><span class="mk-w on">are</span><span class="mk-w">great</span>',
+  columns: '<div class="mk-row" style="align-items:stretch"><span class="mk-w" style="flex:1;height:44px">A</span><span class="mk-w" style="flex:1;height:44px">B</span></div>',
+  order_text: '<div style="width:100%" class="col gap-s"><div class="mk-row">1 <span class="mk-line" style="flex:1"></span></div><div class="mk-row">2 <span class="mk-line" style="flex:1"></span></div><div class="mk-row">3 <span class="mk-line" style="flex:1"></span></div></div>',
+  unscramble: '<span class="mk-w">S</span><span class="mk-w on">U</span><span class="mk-w">M</span><span class="mk-w">R</span>',
+  match: '<div class="mk-row" style="justify-content:center"><span class="mk-w">cat</span><span style="border-top:2px dashed var(--indigo);width:26px"></span><span class="mk-w">кот</span></div>',
+  image: () => I('image', 's24'), video: () => I('video', 's24'), audio: () => waveBars(14), voice: () => I('mic', 's24') + waveBars(8), essay: () => I('fileText', 's24'), photo: () => I('camera', 's24'), game: () => I('game', 's24'), words: () => I('translate', 's24'),
+  note: '<div style="width:100%;border-radius:6px;background:#eef4fd;padding:8px;border-left:3px solid #2f6fd6" class="col gap-s"><span class="mk-line" style="width:50%;background:#2f6fd6;opacity:.5"></span><span class="mk-line" style="width:80%"></span></div>',
+  divider: '<div class="wavy" style="width:80%"></div>',
+};
+const mockOf = t => { const m = MOCK[t]; return typeof m === 'function' ? m() : (m || ''); };
+function templatePicker(lid, sid) {
+  const l = lessonOf(lid); if (!l) return emptyBox('book', 'Урок не найден', '');
+  const back = `#/t/lesson/${lid}?s=${Math.max(0, l.sections.findIndex(s => s.id === sid))}`;
+  return `<div class="ed-top"><a class="btn icon ghost" href="${back}" aria-label="Закрыть">${I('x')}</a><div class="grow"><div class="b">Новое упражнение</div><div class="xs muted">${esc(l.title)} · ${esc(l.sections.find(s => s.id === sid)?.title || '')}</div></div><div class="search" style="width:300px;max-width:45vw">${I('search')}<input class="input" id="tpl-q" placeholder="Поиск шаблона" aria-label="Поиск шаблона"></div></div>
+    <div class="ed-body" style="max-width:1000px">${TEMPLATE_GROUPS.map(([g, types]) => `<div class="tpl-group" data-g><h5>${g}</h5><div class="tpl-grid">${types.map(t => { if (t.startsWith('@')) { const [name, ic] = t.slice(1).split('|'); return `<div class="tpl soon" data-name="${esc(name)}"><div class="mock">${I(ic, 's24')}</div><div class="name">${I(ic)} ${esc(name)} <span class="badge" style="margin-left:auto">скоро</span></div></div>`; } return `<a class="tpl" data-name="${esc(T[t].label)}" href="#/t/ex/${lid}/${sid}/${t}"><div class="mock">${mockOf(t)}</div><div class="name">${I(T[t].icon)} ${esc(T[t].label)}</div></a>`; }).join('')}</div></div>`).join('')}</div>`;
+}
+function templateAfter() { const q = $('#tpl-q'); if (!q) return; q.focus(); q.oninput = () => { const v = norm(q.value); $$('.tpl').forEach(t => t.classList.toggle('hide', !!v && !norm(t.dataset.name).includes(v))); $$('[data-g]').forEach(g => g.classList.toggle('hide', !g.querySelector('.tpl:not(.hide)'))); }; }
+
+let ED = null;
+function viewExEditor(parts) {
+  const isNew = parts[1] === 'ex', lid = parts[2];
+  const l = lessonOf(lid); if (!l) return emptyBox('book', 'Урок не найден', '');
+  const key = parts.join('/');
+  if (!ED || ED.key !== key) {
+    if (isNew) { const type = parts[4]; if (!T[type]) return emptyBox('inbox', 'Неизвестный тип упражнения', ''); ED = { key, lid, sid: parts[3], isNew, ex: E(type, '', T[type].def()) }; }
+    else { const f = findEx(l, parts[3]); if (!f) return emptyBox('inbox', 'Упражнение не найдено', ''); ED = { key, lid, sid: f.sid, isNew, ex: JSON.parse(JSON.stringify(f.list[f.i])) }; }
+  }
+  const ex = ED.ex, t = T[ex.type];
+  const back = `#/t/lesson/${lid}?s=${Math.max(0, l.sections.findIndex(s => s.id === ED.sid))}`;
+  return `<div class="ed-top"><a class="btn icon ghost" href="${back}" aria-label="Закрыть без сохранения">${I('x')}</a><div class="grow"><div class="b">${ED.isNew ? 'Новое упражнение' : 'Редактирование'}</div><div class="xs muted">${esc(l.title)}</div></div><label class="sr" for="ed-type">Тип упражнения</label><select class="input" id="ed-type" style="max-width:280px;height:38px">${Object.keys(T).map(k => `<option value="${k}" ${k === ex.type ? 'selected' : ''}>${esc(T[k].label)}</option>`).join('')}</select><button class="btn icon" data-act="ed-settings" aria-label="Настройки упражнения" title="Настройки">${I('gear')}</button><button class="btn primary" data-act="ed-save">${I('check', 's16')} Сохранить</button></div>
+  <div class="ed-body"><div class="row mb"><div class="ibox lg">${I(t.icon, 's24')}</div><div><h2>${esc(t.label)}</h2><p class="small muted">${t.auto ? 'Проверяется автоматически' : t.review ? 'Ответ проверяете вы — в уроке, с комментарием' : t.game ? 'Игра на словах урока' : 'Учебный материал без проверки'}</p></div></div>
+  <form id="ex-form" class="card" onsubmit="return false">
+    ${t.noHead && ex.type !== 'note' ? '' : `<div class="field"><label class="label" for="ed-title">Заголовок</label><input class="input" id="ed-title" name="_title" value="${esc(ex.title)}" placeholder="Например, Write am, is or are"></div>`}
+    ${t.editor(ex)}
+    <details ${ex.note ? 'open' : ''} class="mt"><summary class="btn sm ghost" style="width:auto;display:inline-flex">${I('pin', 's16')} Заметка для учителя</summary><textarea class="input mt-s" name="_note" rows="2" placeholder="Видите только вы: как провести упражнение, на что обратить внимание">${esc(ex.note)}</textarea></details>
+    <div class="row mt" style="border-top:1px solid var(--line);padding-top:14px"><span class="small muted grow row gap-s">${ex.hidden ? I('eyeoff', 's16') + ' Скрыто от учеников · ' : ''}${t.auto ? `Попыток на ответ: ${ex.attempts}` : ''}</span><a class="btn" href="${back}">Отмена</a><button class="btn primary" data-act="ed-save">Сохранить</button></div>
+  </form>
+  <div class="preview-box"><div class="sec-title">${I('eye', 's16')} Так увидит ученик</div><div id="ex-preview"></div></div></div>`;
+}
+function edRead() { const f = $('#ex-form'); if (!f || !ED) return; ED.ex.data = T[ED.ex.type].read(f); ED.ex.note = f._note?.value || ''; if (f._title) ED.ex.title = f._title.value; }
+function edPreview() {
+  const box = $('#ex-preview'); if (!box || !ED) return;
+  const k = `pv|pre|${ED.ex.id}`; delete DR[k]; delete PV[k]; delete EDITING[k];
+  box.innerHTML = renderEx({ ...ED.ex, hidden: false }, { who: 'pv', cid: 'pre', mode: 'preview', teacher: false }, '1');
+  const gc = $('#gap-count'); if (gc && ED.ex.data.text != null) { const g = gapsOf(ED.ex.data.text); gc.textContent = `· ${g.length} ${plural(g.length, 'пропуск', 'пропуска', 'пропусков')}${g.filter(x => x.hint).length ? `, ${g.filter(x => x.hint).length} с подсказкой` : ''}`; }
+}
+function exEditorAfter() {
+  const f = $('#ex-form'); if (!f) return;
+  edPreview();
+  let tm; f.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { edRead(); edPreview(); }, 160); };
+  f.onchange = async e => {
+    if (e.target.dataset.uploadAudio != null) {
+      const file = e.target.files[0]; if (!file) return;
+      if (!file.type.startsWith('audio/')) { toast('Это не аудиофайл', 'err'); return; }
+      if (file.size > AUDIO_MAX) { toast(`Файл ${(file.size / 1048576).toFixed(1)} МБ — в прототипе можно до 3 МБ`, 'err'); return; }
+      const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+      f.src.value = data; f.fname.value = file.name; f.url.value = ''; edRead(); render(); toast('Аудио загружено', 'ok'); return;
+    }
+    if (e.target.dataset.upload) { const file = e.target.files[0]; if (!file) return; try { f[e.target.dataset.upload].value = await readImage(file, 1400); if (f.url) f.url.value = ''; edRead(); render(); toast('Картинка загружена', 'ok'); } catch (err) { toast('Не удалось прочитать файл', 'err'); } }
+    else { edRead(); edPreview(); }
+  };
+  $('#ed-type').onchange = e => { const type = e.target.value; ED.ex = { ...ED.ex, type, data: T[type].def() }; render(); };
+}
+function edSettingsModal() {
+  edRead(); const ex = ED.ex;
+  openModal(`<h2>Настройки упражнения</h2><div class="list-row mt"><div class="ibox">${I('eyeoff')}</div><div class="grow"><div class="b">Скрыть от учеников</div><div class="meta">Ученики не увидят это упражнение. Удобно для заметок и запасных заданий.</div></div>${sw(ex.hidden, 'ed-hidden', '', 'Скрыть от учеников')}</div>
+    ${T[ex.type].auto ? `<div class="field mt"><label class="label" for="ed-att">Попытки на ответ</label><select class="input" id="ed-att">${[1, 2, 3, 5, 10].map(n => `<option value="${n}" ${ex.attempts === n ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Когда попытки закончатся, ученик увидит правильные ответы — если это не запрещено в настройках класса.</div></div>` : ''}
+    <div class="modal-actions"><button class="btn primary" id="ed-ok">Готово</button></div>`);
+  $('#ed-ok').onclick = () => { const a = $('#ed-att'); if (a) ED.ex.attempts = +a.value; closeModal(); render(); };
+}
+function edSave() {
+  edRead(); const ex = ED.ex, l = lessonOf(ED.lid);
+  if (ex.type.startsWith('gap') && !gapsOf(ex.data.text).length) { toast('Добавьте хотя бы один пропуск в квадратных скобках', 'err'); return; }
+  if (ex.type === 'test' && ex.data.qs.some(q => !q.opts.some(o => o.c))) { toast('В каждом вопросе отметьте правильный ответ', 'err'); return; }
+  if (ex.type === 'game' && ex.data.words.length < 2) { toast('Добавьте минимум 2 слова для игры', 'err'); return; }
+  if (ED.isNew) secList(l, ED.sid).push(ex); else { const f = findEx(l, ex.id); f.list[f.i] = ex; }
+  Object.keys(DR).forEach(k => k.endsWith('|' + ex.id) && delete DR[k]);
+  save(); const back = `#/t/lesson/${ED.lid}?s=${Math.max(0, l.sections.findIndex(s => s.id === ED.sid))}`; ED = null; location.hash = back; toast('Упражнение сохранено', 'ok');
+}
+function exMenu(btn) {
+  const l = lessonOf(btn.dataset.l), f = findEx(l, btn.dataset.e), ex = f.list[f.i];
+  openMenu(btn, [
+    { icon: 'edit', label: 'Редактировать', do: () => location.hash = `#/t/exedit/${l.id}/${ex.id}` },
+    { icon: ex.hidden ? 'eye' : 'eyeoff', label: ex.hidden ? 'Показать ученикам' : 'Скрыть от учеников', do: () => { ex.hidden = !ex.hidden; save(); render(); } },
+    { icon: 'up', label: 'Переместить выше', do: () => { if (f.i > 0) { [f.list[f.i - 1], f.list[f.i]] = [f.list[f.i], f.list[f.i - 1]]; save(); render(); } } },
+    { icon: 'down', label: 'Переместить ниже', do: () => { if (f.i < f.list.length - 1) { [f.list[f.i + 1], f.list[f.i]] = [f.list[f.i], f.list[f.i + 1]]; save(); render(); } } },
+    { icon: 'copy', label: 'Дублировать', do: () => { f.list.splice(f.i + 1, 0, { ...JSON.parse(JSON.stringify(ex)), id: uid('e') }); save(); render(); toast('Копия добавлена'); } },
+    { icon: 'fwd', label: 'В другую секцию…', do: () => moveExModal(l, ex) },
+    { icon: 'refresh', label: 'Сбросить мои ответы', do: () => { Object.keys(PV).forEach(k => k.endsWith(ex.id) && delete PV[k]); Object.keys(DR).forEach(k => k.endsWith(ex.id) && delete DR[k]); render(); } },
+    '-',
+    { icon: 'trash', label: 'Удалить упражнение', red: true, do: () => confirmBox('Удалить упражнение?', 'Ответы учеников на него тоже пропадут.', 'Удалить', () => { f.list.splice(f.i, 1); save(); render(); toast('Упражнение удалено'); }) },
+  ]);
+}
+function moveExModal(l, ex) {
+  openModal(`<h2>Переместить в секцию</h2><div class="col mt">${l.sections.map((s, i) => `<button class="opt" data-mv="${s.id}"><span class="ex-num">${i + 1}</span>${esc(s.title)}</button>`).join('')}</div>`);
+  $$('.modal [data-mv]').forEach(b => b.onclick = () => { const f = findEx(l, ex.id); f.list.splice(f.i, 1); secList(l, b.dataset.mv).push(ex); save(); closeModal(); render(); toast('Упражнение перемещено'); });
+}
+
+/* ---------- teacher: lesson in class — answers per student, comments ---------- */
+function viewTClassLesson(cid, lid, q) {
+  const c = cls_(cid), l = lessonOf(lid); if (!c || !l) return emptyBox('inbox', 'Не найдено', '');
+  const sid = q.as || ''; const st = sid ? userById(sid) : null;
+  const picker = `<div class="toc"><div class="toc-head">${I('users', 's16')} Чьи ответы смотреть</div><a class="toc-item ${!sid ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}"><span class="n">${I('eye', 's16')}</span><span class="grow">Урок с ответами</span></a>${c.students.map(x => { const u = userById(x); const s = lessonStats(l, x, cid); const pend = pendingAnswers().filter(p => p.sid === x && p.l.id === lid && p.c.id === cid).length; return `<a class="toc-item ${sid === x ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}&as=${x}">${avatar(u, 'sm')}<span class="grow">${esc(u.name)}<span class="xs muted" style="display:block;font-weight:500">${s.pct}% выполнено</span></span>${pend ? `<span class="badge warn" title="Ждут комментария">${pend}</span>` : ''}</a>`; }).join('') || '<p class="small muted" style="padding:6px 10px">В классе нет учеников</p>'}</div>`;
+  const stats = st ? lessonStats(l, sid, cid) : null;
+  const top = `${crumbs([['Классы', '#/t/classes'], [c.title, '#/t/class/' + cid], [l.title]])}<div class="page-head"><div><h1>${esc(l.title)}</h1><p>${st ? `Ответы ученика · ${stats.done} из ${stats.total} заданий выполнено` : 'Урок глазами ученика, правильные ответы подсвечены'}</p></div><div class="actions"><a class="btn sm" href="#/t/lesson/${lid}">${I('edit', 's16')} Редактировать урок</a></div></div>
+    ${st ? `<div class="panel row mb" style="background:var(--indigo-soft);border-color:transparent">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)}</div><div class="small muted">Под каждым выполненным заданием можно оставить комментарий — ученик увидит его в уроке.</div></div><div style="width:160px"><div class="bar"><i style="width:${stats.pct}%"></i></div><div class="xs muted mt-s">${stats.pct}% урока</div></div></div>` : ''}`;
+  const ctx = st ? { who: sid, cid, mode: 'view', teacher: true, canComment: true } : { who: 'pv', cid: 'tv' + cid, mode: 'preview', teacher: true, showAns: true };
+  return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx, base: `#/t/view/${cid}/${lid}` + (sid ? '?as=' + sid : ''), asideTop: picker });
+}
+
+/* ---------- teacher actions ---------- */
+const TACT = {
+  'class-new': () => classNewModal(1),
+  'class-type': el => classNewModal(2, el.dataset.t),
+  'c-f': el => { CUI.f = el.dataset.f; render(); },
+  'c-view': el => { CUI.view = el.dataset.v; render(); },
+  'class-add-lessons': el => addLessonsModal(el.dataset.c),
+  'cl-open': el => { const c = cls_(el.dataset.c), cl = c.lessons.find(x => x.id === el.dataset.l); cl.open = !cl.open; if (cl.open) c.students.forEach(sid => notify(sid, `Открыт урок «${lessonOf(cl.id).title}»`, `#/s/lesson/${c.id}/${cl.id}`)); save(); render(); toast(cl.open ? 'Урок открыт ученикам' : 'Урок закрыт'); },
+  'cl-menu': el => { const c = cls_(el.dataset.c), i = c.lessons.findIndex(x => x.id === el.dataset.l), cl = c.lessons[i]; openMenu(el, [
+    { icon: 'eye', label: 'Ответы учеников', do: () => location.hash = `#/t/view/${c.id}/${cl.id}` },
+    { icon: 'edit', label: 'Редактировать урок', do: () => location.hash = '#/t/lesson/' + cl.id },
+    { icon: 'check', label: cl.passed ? 'Снять отметку «пройден»' : 'Отметить пройденным', do: () => { cl.passed = cl.passed ? null : Date.now(); save(); render(); } },
+    { icon: 'up', label: 'Переместить выше', do: () => { if (i) { [c.lessons[i - 1], c.lessons[i]] = [c.lessons[i], c.lessons[i - 1]]; save(); render(); } } },
+    '-', { icon: 'trash', label: 'Убрать из класса', red: true, do: () => confirmBox('Убрать урок из класса?', 'Урок останется в материалах, но ученики перестанут его видеть.', 'Убрать', () => { c.lessons.splice(i, 1); save(); render(); }) }]); },
+  'st-add': el => addStudentModal(el.dataset.c),
+  'st-pick': el => { const c = cls_(el.dataset.c); const all = [...new Set(myClasses().flatMap(x => x.students))].filter(id => !c.students.includes(id)); if (!all.length) { toast('Других учеников пока нет — добавьте по email'); return; } openModal(`<h2>Выбрать из своих учеников</h2><div class="mt">${all.map(id => { const u = userById(id); return `<label class="list-row" style="cursor:pointer"><input type="checkbox" class="check" value="${id}">${avatar(u, 'sm')}<span class="b grow">${esc(u.name)}</span></label>`; }).join('')}</div><div class="modal-actions"><button class="btn" data-act="modal-close">Отмена</button><button class="btn primary" id="pk-ok">Добавить</button></div>`); $('#pk-ok').onclick = () => { $$('.modal input:checked').forEach(x => { c.students.push(x.value); notify(x.value, `Вас добавили в класс «${c.title}»`, '#/s/home'); }); save(); closeModal(); render(); }; },
+  'st-remove': el => { const c = cls_(el.dataset.c); confirmBox('Убрать ученика из класса?', 'Его ответы сохранятся, но доступ к урокам класса пропадёт.', 'Убрать', () => { c.students = c.students.filter(x => x !== el.dataset.s); save(); render(); }); },
+  'cs-hide': el => { const c = cls_(el.dataset.c); c.settings.hideAnswers = !c.settings.hideAnswers; save(); render(); },
+  'class-del': el => confirmBox('Удалить класс?', 'Класс, его ответы и комментарии удалятся навсегда. Отменить нельзя.', 'Удалить класс', () => { const id = el.dataset.c; S.classes = S.classes.filter(c => c.id !== id); S.events = S.events.filter(e => e.cid !== id); [S.answers, S.comments].forEach(o => Object.keys(o).forEach(k => k.split('|')[1] === id && delete o[k])); save(); location.hash = '#/t/classes'; toast('Класс удалён'); }),
+  'mat-new': () => matModal(),
+  'mat-edit': el => matModal(matOf(el.dataset.m)),
+  'mat-del': el => confirmBox('Удалить материал?', 'Материал и все его уроки будут удалены, в том числе из классов.', 'Удалить', () => { const m = matOf(el.dataset.m); m.lessons.forEach(lid => { delete S.lessons[lid]; S.classes.forEach(c => c.lessons = c.lessons.filter(x => x.id !== lid)); }); S.materials = S.materials.filter(x => x !== m); save(); location.hash = '#/t/materials'; toast('Материал удалён'); }),
+  'mat-to-class': el => { const m = matOf(el.dataset.m); const cs = myClasses(); if (!cs.length) { toast('Сначала создайте класс'); return; } openModal(`<h2>Добавить в класс</h2><p class="small muted">Все уроки «${esc(m.title)}» появятся в классе закрытыми — откройте их, когда будете готовы.</p><div class="col mt">${cs.map(c => `<button class="opt" data-to="${c.id}">${coverEl(c)} <span class="grow b">${esc(c.title)}</span>${I('right')}</button>`).join('')}</div>`); $$('.modal [data-to]').forEach(b => b.onclick = () => { const c = cls_(b.dataset.to); m.lessons.forEach(lid => { if (!c.lessons.some(x => x.id === lid)) c.lessons.push({ id: lid, open: false, passed: null }); }); save(); closeModal(); toast('Уроки добавлены в класс', 'ok'); }); },
+  'les-add': el => { const m = matOf(el.dataset.m); const lid = uid('l'); S.lessons[lid] = { id: lid, materialId: m.id, title: `Урок ${m.lessons.length + 1}`, sections: [{ id: uid('s'), title: 'Секция 1', ex: [] }] }; m.lessons.push(lid); save(); location.hash = '#/t/lesson/' + lid; },
+  'les-up': el => { const m = matOf(el.dataset.m), i = +el.dataset.i; [m.lessons[i - 1], m.lessons[i]] = [m.lessons[i], m.lessons[i - 1]]; save(); render(); },
+  'les-rename': el => { const l = lessonOf(el.dataset.l); promptBox('Название урока', l.title, v => { l.title = v; save(); render(); }); },
+  'les-del': el => confirmBox('Удалить урок?', 'Урок пропадёт из материала и из всех классов.', 'Удалить', () => { const m = matOf(el.dataset.m), lid = el.dataset.l; m.lessons = m.lessons.filter(x => x !== lid); delete S.lessons[lid]; S.classes.forEach(c => c.lessons = c.lessons.filter(x => x.id !== lid)); save(); render(); }),
+  'sec-add': el => { const l = lessonOf(el.dataset.l); promptBox('Название секции', `Секция ${l.sections.length + 1}`, v => { l.sections.push({ id: uid('s'), title: v, ex: [] }); save(); location.hash = `#/t/lesson/${l.id}?s=${l.sections.length - 1}`; }); },
+  'sec-rename': el => { const l = lessonOf(el.dataset.l), s = l.sections.find(x => x.id === el.dataset.s); promptBox('Название секции', s.title, v => { s.title = v; save(); render(); }); },
+  'sec-del': el => { const l = lessonOf(el.dataset.l); confirmBox('Удалить секцию?', 'Все упражнения этой секции будут удалены.', 'Удалить', () => { l.sections = l.sections.filter(x => x.id !== el.dataset.s); save(); location.hash = `#/t/lesson/${l.id}?s=0`; }); },
+  'ans-toggle': () => { LUI.answers = !LUI.answers; render(); },
+  'ex-menu': el => exMenu(el),
+  'ed-save': () => edSave(),
+  'ed-settings': () => edSettingsModal(),
+  'ed-hidden': el => { ED.ex.hidden = !ED.ex.hidden; el.classList.toggle('on', ED.ex.hidden); el.setAttribute('aria-checked', ED.ex.hidden); },
+  'ed-color': el => { edRead(); ED.ex.data.color = el.dataset.c; render(); },
+  'q-add': () => { edRead(); ED.ex.data.qs.push({ q: '', opts: [{ t: '', c: true }, { t: '', c: false }] }); render(); },
+  'q-del': el => { edRead(); ED.ex.data.qs.splice(+el.dataset.qi, 1); if (!ED.ex.data.qs.length) ED.ex.data.qs.push({ q: '', opts: [{ t: '', c: true }] }); render(); },
+  'o-add': el => { edRead(); ED.ex.data.qs[+el.dataset.qi].opts.push({ t: '', c: false }); render(); },
+  'o-del': el => { edRead(); ED.ex.data.qs[+el.dataset.qi].opts.splice(+el.dataset.oi, 1); render(); },
+};
+function promptBox(title, value, onOk) {
+  openModal(`<h2>${esc(title)}</h2><form id="pb"><label class="sr" for="pb-v">${esc(title)}</label><input class="input mt" id="pb-v" name="v" value="${esc(value)}" autofocus><div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">Сохранить</button></div></form>`);
+  setTimeout(() => $('#pb-v')?.select(), 40);
+  $('#pb').onsubmit = e => { e.preventDefault(); const v = e.target.v.value.trim(); if (!v) return; closeModal(); onOk(v); };
+}
