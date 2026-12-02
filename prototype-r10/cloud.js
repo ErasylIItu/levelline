@@ -191,14 +191,16 @@ async function openCloud() {
       await refresh();
     },
     async signUp(name, email, password, requestedRole = 'student') {
-      const { session } = value(await client.auth.signUp({
+      const { session, user } = value(await client.auth.signUp({
         email, password, options: {
           data: { display_name: name, requested_role: requestedRole },
           emailRedirectTo: redirect,
         },
       }));
-      if (session) await refresh();
-      return Boolean(session);
+      if (session) { await refresh(); return 'session'; }
+      // Supabase hides existing confirmed accounts: it returns a user without identities.
+      if (user && Array.isArray(user.identities) && !user.identities.length) return 'exists';
+      return 'verify';
     },
     async verifySignup(email, token, role = null) {
       const matchesSession = async () => {
@@ -224,7 +226,6 @@ async function openCloud() {
       S = cloudBlank();
     },
     async resetPassword(email) { value(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },
-    async emailRole(email) { return rpc('prototype_email_role', { p_email: email }); },
     async password(next, current) { value(await client.auth.updateUser({ password: next, ...(current ? { current_password: current } : {}) })); },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
     async template(id) { return rpc('prototype_template', { p_id: id }); },

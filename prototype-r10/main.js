@@ -149,22 +149,33 @@ function cloudAuthAfter() {
     if (!name) { status.textContent = 'Укажите имя.'; return; }
     const email = data.get('email').trim();
     const chosenRole = AUI.role;
-    const existing = await Cloud.emailRole(email);
-    if (existing?.confirmed && existing.role !== chosenRole) {
-      status.textContent = `Эта почта уже зарегистрирована как ${roleName(existing.role)}. На одну почту можно создать только один аккаунт. Войдите или укажите другую почту.`;
-      return;
-    }
-    if (existing?.confirmed) { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите с паролем.'; return; }
-    if (existing && codeWait()) {
+    if (codeWait() && codeEmail() === email.toLowerCase()) {
       verificationEmail = email;
       verificationRole = chosenRole;
       location.hash = '#/verify';
       return;
     }
-    if (await Cloud.signUp(name, email, data.get('pass'), chosenRole)) { goToCabinet(chosenRole); return; }
+    const pass = data.get('pass');
+    const result = await Cloud.signUp(name, email, pass, chosenRole);
+    if (result === 'session') { goToCabinet(); return; }
+    if (result === 'exists') {
+      // Only the owner (correct password) learns which role the email has.
+      try { await Cloud.signIn(email, pass); }
+      catch { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.'; return; }
+      const actual = me()?.role;
+      if (actual && actual !== chosenRole) {
+        await Cloud.signOut();
+        location.hash = '#/login';
+        render();
+        toast(`Эта почта уже зарегистрирована как ${roleName(actual)}. На одну почту можно создать только один аккаунт.`, 'err');
+        return;
+      }
+      goToCabinet();
+      return;
+    }
     verificationEmail = email;
     verificationRole = chosenRole;
-    markCodeSent();
+    markCodeSent(email);
     location.hash = '#/verify';
   });
   bind('#verify-form', '#verify-message', async data => {
@@ -196,7 +207,7 @@ function cloudAuthAfter() {
     resend.disabled = true;
     try {
       await Cloud.resendSignup(email.value.trim());
-      markCodeSent();
+      markCodeSent(email.value);
       code.value = '';
       code.focus();
       status.textContent = 'Если регистрация ждёт подтверждения, на почту отправлен новый код.';
@@ -219,10 +230,11 @@ function cloudAuthAfter() {
 let cloudRecovery = false;
 let cloudReady = !LL_CLOUD;
 const CODE_KEY = 'levelline:code-sent';
-function markCodeSent() { try { localStorage.setItem(CODE_KEY, String(Date.now())); } catch {} }
+function markCodeSent(email = '') { try { localStorage.setItem(CODE_KEY, Date.now() + '|' + email.trim().toLowerCase()); } catch {} }
+function codeEmail() { try { return (localStorage.getItem(CODE_KEY) || '').split('|')[1] || ''; } catch { return ''; } }
 function codeWait() {
   let at = 0;
-  try { at = Number(localStorage.getItem(CODE_KEY)) || 0; } catch {}
+  try { at = Number((localStorage.getItem(CODE_KEY) || '').split('|')[0]) || 0; } catch {}
   return Math.max(0, Math.ceil((at + 60000 - Date.now()) / 1000));
 }
 const roleName = role => role === 'teacher' ? 'учитель' : 'ученик';
