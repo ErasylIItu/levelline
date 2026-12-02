@@ -156,7 +156,7 @@ async function openCloud() {
   const rpc = async (method, args) => value(await client.rpc(method, args));
   const redirect = new URL(location.pathname, location.origin).href;
   let actor = null, requestedRole = null, revision = 0, savedWorkspace = '', savedPersonal = '', saving = Promise.resolve();
-  let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false;
+  let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
   const mediaCache = new Map();
 
   function personal(state, id) {
@@ -261,7 +261,9 @@ async function openCloud() {
       if (!actor) throw { code: 'session_not_found' };
       const name = `${actor}/${crypto.randomUUID().replace(/-/g, '')}.${ext}`;
       const contentType = (blob.type || 'application/octet-stream').split(';')[0];
-      value(await client.storage.from(bucket).upload(name, blob, { contentType, cacheControl: '31536000', upsert: false }));
+      uploading++;
+      try { value(await client.storage.from(bucket).upload(name, blob, { contentType, cacheControl: '31536000', upsert: false })); }
+      finally { uploading--; }
       return bucket === 'lesson-media' ? client.storage.from(bucket).getPublicUrl(name).data.publicUrl : `storage:${bucket}/${name}`;
     },
     async mediaUrl(ref) {
@@ -277,6 +279,7 @@ async function openCloud() {
     requestedRole: () => requestedRole,
     refresh, persist,
     busy: () => Boolean(queued) || conflict,
+    unsaved: () => Boolean(queued) || uploading > 0,
     authChanged(handler) {
       client.auth.onAuthStateChange(event => {
         if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY'].includes(event)) setTimeout(() => handler(event), 0);

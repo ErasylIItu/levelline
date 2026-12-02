@@ -129,7 +129,7 @@ function save() {
     toast(cloudError(error), 'err');
   });
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
-  catch (e) { toast('В браузере закончилось место для данных прототипа', 'err'); }
+  catch (e) { toast('В браузере закончилось место для данных', 'err'); }
 }
 /* ---------- media files (Supabase Storage in the cloud version) ---------- */
 const MEDIA_MAX = 50 * 1024 * 1024;

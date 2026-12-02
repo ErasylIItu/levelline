@@ -380,7 +380,7 @@ const MAINACT = {
   'theme-cycle': () => { const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches); setTheme(dark ? 'light' : 'dark'); render(); },
   'bell': el => bellMenu(el),
   'toc-toggle': el => { if (innerWidth <= 1040) el.setAttribute('aria-expanded', String(el.closest('.toc').classList.toggle('open'))); },
-  'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в прототипе пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
+  'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 function setTheme(t) { if (t === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('levelline:theme'); } else { document.documentElement.dataset.theme = t; localStorage.setItem('levelline:theme', t); } }
 
@@ -420,6 +420,10 @@ window.addEventListener('storage', e => {
   Object.keys(DR).forEach(k => { if (!k.startsWith(mine + '|') && !k.startsWith('pv|')) delete DR[k]; });
   const typing = document.activeElement && document.activeElement.matches('input,textarea,select');
   if (!typing && !$('#modal-root .overlay') && !REC.k) render();
+});
+
+window.addEventListener('beforeunload', e => {
+  if (LL_CLOUD && Cloud?.unsaved?.()) { e.preventDefault(); e.returnValue = ''; }
 });
 
 /* ---------- boot ---------- */

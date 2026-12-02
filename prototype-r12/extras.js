@@ -4,6 +4,7 @@
    Wordwall / Genially embeds, labelled picture (diagram)
    ========================================================= */
 
+const safeLink = u => /^(https:\/\/|data:application\/pdf;|data:video\/)/i.test(String(u || '').trim()) ? String(u).trim() : '';
 const fmtClock = s => `${Math.floor(s / 60)}:${pad(Math.max(0, Math.floor(s % 60)))}`;
 const parseClock = v => {
   const m = String(v || '').trim().match(/^(?:(\d+):)?(\d{1,2})(?::(\d{1,2}))?$/);
@@ -66,7 +67,7 @@ T.video_quiz = {
   label: 'Интерактивное видео', icon: 'video', auto: true,
   def: () => ({ url: '', qs: [{ at: 20, q: 'What is the main idea?', opts: [{ t: 'Вариант A', c: true }, { t: 'Вариант B', c: false }] }] }),
   render: (ex, st) => {
-    const url = ex.data.url || '', id = ytId(url);
+    const url = safeLink(ex.data.url), id = ytId(ex.data.url || '');
     const player = id ? `<div class="ratio"><iframe data-vq-yt="${esc(id)}" id="vq-${esc(ex.id)}-${hashStr(st.k)}" src="https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(ex.title || 'Видео')}"></iframe></div>`
       : url ? `<div class="ratio"><video data-vq-video src="${esc(url)}" controls playsinline preload="metadata"></video></div>`
       : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или загрузите видеофайл');
@@ -144,8 +145,8 @@ T.pdf = {
   label: 'PDF-документ', icon: 'fileText', info: true,
   def: () => ({ url: '', name: '' }),
   render: ex => {
-    const url = ex.data.url;
-    if (!url) return emptyBox('fileText', 'PDF ещё не добавлен', 'Учитель скоро прикрепит документ.');
+    const url = safeLink(ex.data.url);
+    if (!url) return emptyBox('fileText', 'PDF ещё не добавлен', ex.data.url ? 'Ссылка на документ должна начинаться с https://' : 'Учитель скоро прикрепит документ.');
     return `<div class="pdf-box"><iframe src="${esc(url)}#view=FitH" title="${esc(ex.data.name || ex.title || 'PDF-документ')}" loading="lazy"></iframe></div>
       <div class="row wrap gap-s mt-s"><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">${I('right', 's16')} Открыть на весь экран</a>${ex.data.name ? `<span class="small muted">${esc(ex.data.name)}</span>` : ''}</div>`;
   },
