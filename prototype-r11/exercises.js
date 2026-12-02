@@ -265,12 +265,12 @@ T.audio = {
       ${limited ? `<p class="hint au-left">${out ? 'Прослушивания закончились' : `Можно прослушать ещё ${d.maxPlays - plays} из ${d.maxPlays}`}</p>` : (st.ctx.teacher && d.maxPlays ? `<p class="hint">Ученик сможет прослушать ${d.maxPlays} ${plural(d.maxPlays, 'раз', 'раза', 'раз')}</p>` : '')}
       ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от учеников' : ''}</summary><p class="mt-s muted">${txt(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
   },
-  editor: ex => { const d = ex.data, isFile = (d.src || '').startsWith('data:'); return `<span class="label">Аудиофайл</span>
+  editor: ex => { const d = ex.data, isFile = isOwnFile(d.src); return `<span class="label">Аудиофайл</span>
     <div class="rec">${d.src ? `<audio controls src="${esc(d.src)}" style="flex:1;min-width:0"></audio>` : `<span class="ibox">${I('headphones')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${isFile ? 'Заменить файл' : 'Загрузить файл'}<input type="file" accept="audio/*" data-upload-audio hidden></label></div>
     ${isFile && d.name ? `<div class="hint">${I('check', 's16')} ${esc(d.name)}</div>` : ''}
     <input type="hidden" name="src" value="${esc(isFile ? d.src : '')}"><input type="hidden" name="fname" value="${esc(d.name || '')}"><input type="hidden" name="originalSrc" value="${esc(d.src || '')}"><input type="hidden" name="mediaSource" value="${esc(d.source || '')}"><input type="hidden" name="transcriptLabel" value="${esc(d.transcriptLabel || '')}">
     <div class="field mt"><label class="label" for="au-url">…или ссылка на аудио</label><input class="input" id="au-url" name="url" value="${esc(isFile ? '' : d.src || '')}" placeholder="https://example.com/audio.mp3"></div>
-    <div class="hint">mp3, m4a, wav или ogg, до 3 МБ — это ограничение прототипа, файлы хранятся в браузере.</div>
+    <div class="hint">mp3, m4a, wav или ogg, до ${LL_CLOUD ? '50' : '3'} МБ.</div>
     <div class="field mt"><label class="label" for="au-tr">Транскрипция</label><textarea class="input" id="au-tr" name="transcript" rows="4" placeholder="Текст записи">${esc(d.transcript ?? d.text ?? '')}</textarea></div>
     <label class="row mb" style="cursor:pointer"><input type="checkbox" class="check" name="showTr" ${d.showTr !== false ? 'checked' : ''}> <span class="small">Показывать ученику кнопку «Показать транскрипцию»</span></label>
     <div class="field"><label class="label" for="au-max">Сколько раз ученик может прослушать</label><select class="input" id="au-max" name="maxPlays">${[[0, 'Без ограничений'], [1, '1 раз'], [2, '2 раза'], [3, '3 раза']].map(([v, l]) => `<option value="${v}" ${+d.maxPlays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`; },
@@ -296,7 +296,7 @@ T.image = {
   label: 'Картинка', icon: 'image', info: true,
   def: () => ({ url: '', caption: '' }),
   render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(ex.data.caption || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="small muted mt-s">${esc(ex.data.caption)}</p>` : ''}</div>`,
-  editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(ex.data.url.startsWith('data:') ? '' : ex.data.url)}" placeholder="https://…" data-keep="${ex.data.url.startsWith('data:') ? '1' : ''}"><input type="hidden" name="file" value="${esc(ex.data.url.startsWith('data:') ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><label class="label">Подпись</label><input class="input" name="caption" value="${esc(ex.data.caption)}"></div>`,
+  editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(isOwnFile(ex.data.url) ? '' : ex.data.url)}" placeholder="https://…" data-keep="${isOwnFile(ex.data.url) ? '1' : ''}"><input type="hidden" name="file" value="${esc(isOwnFile(ex.data.url) ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><label class="label">Подпись</label><input class="input" name="caption" value="${esc(ex.data.caption)}"></div>`,
   read: f => ({ url: f.url.value.trim() || f.file.value, caption: f.caption.value }),
 };
 
@@ -305,14 +305,14 @@ T.video = {
   label: 'Видео', icon: 'video', info: true,
   def: () => ({ url: '' }),
   render: ex => { const id = ytId(ex.data.url); return `<div class="media">${id ? `<div class="ratio"><iframe src="https://www.youtube-nocookie.com/embed/${id}" allowfullscreen loading="lazy" title="${esc(ex.title || 'Видео')}"></iframe></div>` : ex.data.url ? `<div class="ratio"><video src="${esc(ex.data.url)}" controls playsinline preload="metadata" aria-label="${esc(ex.title || 'Видео')}"></video></div>` : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или видеофайл')}${mediaCredit(ex.data.source)}</div>`; },
-  editor: ex => `<label class="label">Ссылка на YouTube или видеофайл</label><input class="input" name="url" value="${esc(ex.data.url)}" placeholder="https://www.youtube.com/watch?v=…"><input type="hidden" name="originalUrl" value="${esc(ex.data.url)}"><input type="hidden" name="mediaSource" value="${esc(ex.data.source || '')}">`,
+  editor: ex => `<label class="label">Ссылка на YouTube или видеофайл</label><input class="input" name="url" value="${esc(ex.data.url)}" placeholder="https://www.youtube.com/watch?v=…">${LL_CLOUD ? `<div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить видеофайл<input type="file" accept="video/mp4,video/webm,video/quicktime" data-upload-video hidden></label><span class="hint">mp4, webm или mov до 50 МБ</span></div>` : ''}<input type="hidden" name="originalUrl" value="${esc(ex.data.url)}"><input type="hidden" name="mediaSource" value="${esc(ex.data.source || '')}">`,
   read: f => ({ url: f.url.value.trim(), source: f.url.value.trim() === f.originalUrl.value ? f.mediaSource.value : '' }),
 };
 
 T.voice = {
   label: 'Запись голоса', icon: 'mic', review: true,
   def: () => ({ prompt: 'Расскажите о себе за 30 секунд.', limit: 30 }),
-  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><div class="rec">${st.d.audio ? `<audio controls src="${st.d.audio}" style="flex:1;min-width:0"></audio>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="grow b">Идёт запись · <span id="rec-t">0</span> / ${ex.data.limit} с</span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><div class="rec">${st.d.audio ? `<audio controls ${mediaSrc(st.d.audio)} style="flex:1;min-width:0"></audio>` : REC.saving === st.k ? `<span class="spinner" aria-hidden="true"></span><span class="grow small muted">Сохраняем запись…</span>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="grow b">Идёт запись · <span id="rec-t">0</span> / ${ex.data.limit} с</span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
     ${st.inter ? (REC.k === st.k ? `<button class="btn danger sm" data-act="rec-stop">Остановить</button>` : `<button class="btn primary sm" data-act="rec-start">${I('mic', 's16')} ${st.d.audio ? 'Перезаписать' : 'Записать'}</button>`) : ''}</div>`,
   editor: ex => `<label class="label">Что ученик должен сказать</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>`,
   read: f => ({ prompt: f.prompt.value, limit: +f.limit.value }),
@@ -331,7 +331,7 @@ T.essay = {
 T.photo = {
   label: 'Фотоответ', icon: 'camera', review: true,
   def: () => ({ prompt: 'Выполните задание в тетради и прикрепите фото.' }),
-  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p>${st.d.img ? `<div class="media mb"><img src="${st.d.img}" alt="Фото ответа" style="max-height:340px"></div>` : (!st.inter ? '<p class="small muted">Фото ещё не прикреплено</p>' : '')}${st.inter ? `<label class="btn sm">${I('camera', 's16')} ${st.d.img ? 'Заменить фото' : 'Прикрепить фото'}<input type="file" accept="image/*" data-photo hidden></label>` : ''}`,
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p>${st.d.img ? `<div class="media mb"><img ${mediaSrc(st.d.img)} alt="Фото ответа" style="max-height:340px"></div>` : (!st.inter ? '<p class="small muted">Фото ещё не прикреплено</p>' : '')}${st.inter ? `<label class="btn sm">${I('camera', 's16')} ${st.d.img ? 'Заменить фото' : 'Прикрепить фото'}<input type="file" accept="image/*" data-photo hidden></label>` : ''}`,
   editor: ex => `<label class="label">Задание для письменной работы</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="hint">Ученик выполнит задание на бумаге и прикрепит фото. Вы посмотрите его в уроке и оставите комментарий.</div>`,
   read: f => ({ prompt: f.prompt.value }),
   filled: d => !!d.img,
@@ -460,7 +460,7 @@ function afterAnswer(ctx) {
 }
 
 /* ---------- voice recording ---------- */
-const REC = { k: null, mr: null, timer: null, t: 0 };
+const REC = { k: null, mr: null, timer: null, t: 0, saving: null };
 async function recStart(k) {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast('Запись недоступна в этом браузере', 'err'); return; }
   try {
@@ -472,6 +472,15 @@ async function recStart(k) {
     mr.onstop = () => {
       stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer);
       const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+      if (!blob.size) { REC.k = null; refreshEx(k); toast('Запись пустая — попробуйте ещё раз', 'err'); return; }
+      if (LL_CLOUD) {
+        REC.saving = k; REC.k = null; refreshEx(k);
+        Cloud.upload('answers', blob, extOf(blob, 'webm'))
+          .then(ref => { DR[k] = { ...(DR[k] || {}), audio: ref }; })
+          .catch(error => toast('Не удалось сохранить запись: ' + cloudError(error), 'err'))
+          .finally(() => { REC.saving = null; refreshEx(k); });
+        return;
+      }
       const fr = new FileReader(); fr.onload = () => { DR[k] = { ...(DR[k] || {}), audio: fr.result }; REC.k = null; refreshEx(k); }; fr.readAsDataURL(blob);
     };
     mr.start();
@@ -694,6 +703,13 @@ function exInput(e) {
 async function exFile(e) {
   const el = e.target; if (el.dataset.photo == null) return false;
   const k = el.closest('.ex')?.dataset.k; const f = el.files[0]; if (!f || !k) return true;
-  try { DR[k].img = await readImage(f); refreshEx(k); } catch (err) { toast('Не удалось прочитать картинку', 'err'); }
+  if (!f.type.startsWith('image/')) { toast('Это не картинка. Выберите фото.', 'err'); el.value = ''; return true; }
+  try {
+    const data = await readImage(f, 1600);
+    if (LL_CLOUD) { toast('Загружаем фото…'); DR[k].img = await Cloud.upload('answers', await dataUrlBlob(data), 'jpg'); }
+    else DR[k].img = data;
+    refreshEx(k);
+  } catch (err) { toast(err?.code || err?.message ? 'Не удалось загрузить фото: ' + cloudError(err) : 'Не удалось прочитать картинку', 'err'); }
+  el.value = '';
   return true;
 }

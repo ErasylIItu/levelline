@@ -125,10 +125,55 @@ const pwHash = (p, email) => 'h' + hashStr('levelline:' + norm(email) + ':' + p)
 function loadStore() { try { const r = localStorage.getItem(KEY); if (r) return JSON.parse(r); } catch (e) { } return null; }
 function save() {
   if (globalThis.LEVEL_LINE_USE_SUPABASE) return Cloud.persist().catch(error => {
+    if (error?.code === '40001') { showConflict(); return; }
     toast(cloudError(error), 'err');
   });
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('В браузере закончилось место для данных прототипа', 'err'); }
+}
+/* ---------- media files (Supabase Storage in the cloud version) ---------- */
+const MEDIA_MAX = 50 * 1024 * 1024;
+const isOwnFile = src => /^data:/.test(src || '') || /\/storage\/v1\/object\/public\/lesson-media\//.test(src || '');
+const mediaSrc = src => /^storage:/.test(src || '') ? `data-sb="${esc(src)}"` : `src="${esc(src || '')}"`;
+const extOf = (file, fallback) => {
+  const type = (file.type || '').split(';')[0];
+  return ({ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'audio/webm': 'webm',
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'application/pdf': 'pdf' })[type]
+    || (/\.([a-z0-9]{2,5})$/i.exec(file.name || '')?.[1] || fallback).toLowerCase();
+};
+const dataUrlBlob = async url => (await fetch(url)).blob();
+async function storeFile(bucket, file, fallbackExt) {
+  if (!globalThis.LEVEL_LINE_USE_SUPABASE) return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+  return Cloud.upload(bucket, file, extOf(file, fallbackExt));
+}
+/* Private files (student answers) get a short-lived link when they appear on the page. */
+function hydrateMedia(root = document) {
+  if (!globalThis.LEVEL_LINE_USE_SUPABASE) return;
+  root.querySelectorAll?.('[data-sb]:not([data-sb-ready])').forEach(async el => {
+    el.setAttribute('data-sb-ready', '1');
+    try { el.src = await Cloud.mediaUrl(el.dataset.sb); }
+    catch (error) { el.closest('.rec, .media')?.insertAdjacentHTML('beforeend', '<span class="small muted">Файл не открывается. Обновите страницу.</span>'); }
+  });
+}
+new MutationObserver(records => { for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) hydrateMedia(n.parentNode || n); })
+  .observe(document.documentElement, { childList: true, subtree: true });
+
+let conflictShown = false;
+function showConflict() {
+  if (conflictShown) return;
+  conflictShown = true;
+  openModal(`<div class="ibox lg rose mb">${I('alert', 's24')}</div><h2>Данные изменились на другом устройстве</h2>
+    <p class="muted">Этот кабинет открыт ещё где-то — на телефоне, компьютере или в другой вкладке — и там уже сохранили изменения. Выберите, какую версию оставить.</p>
+    <div class="modal-actions"><button class="btn" id="cfl-mine">Оставить мои правки</button><button class="btn primary" id="cfl-fresh">Загрузить свежую версию</button></div>`, '', () => { conflictShown = false; });
+  const buttons = () => document.querySelectorAll('#modal-root button');
+  const run = async (keepMine, button) => {
+    buttons().forEach(b => b.disabled = true);
+    button.textContent = 'Сохраняем…';
+    try { await Cloud.resolveConflict(keepMine); closeModal(); render(); toast(keepMine ? 'Ваши правки сохранены' : 'Загружена свежая версия', 'ok'); }
+    catch (error) { buttons().forEach(b => b.disabled = false); toast(cloudError(error), 'err'); }
+  };
+  document.getElementById('cfl-mine').onclick = e => run(true, e.currentTarget);
+  document.getElementById('cfl-fresh').onclick = e => run(false, e.currentTarget);
 }
 function resetStore() { S = seed(); installPresentSimple(S); save(); }
 function E(type, title, data, extra = {}) { return { id: uid('e'), type, title, data, note: '', hidden: false, attempts: 3, ...extra }; }

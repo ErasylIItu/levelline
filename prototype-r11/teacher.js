@@ -311,11 +311,31 @@ function exEditorAfter() {
     if (e.target.dataset.uploadAudio != null) {
       const file = e.target.files[0]; if (!file) return;
       if (!file.type.startsWith('audio/')) { toast('Это не аудиофайл', 'err'); return; }
-      if (file.size > AUDIO_MAX) { toast(`Файл ${(file.size / 1048576).toFixed(1)} МБ — в прототипе можно до 3 МБ`, 'err'); return; }
-      const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
-      f.src.value = data; f.fname.value = file.name; f.url.value = ''; edRead(); render(); toast('Аудио загружено', 'ok'); return;
+      const max = LL_CLOUD ? MEDIA_MAX : AUDIO_MAX;
+      if (file.size > max) { toast(`Файл ${(file.size / 1048576).toFixed(1)} МБ — можно до ${max / 1048576} МБ`, 'err'); e.target.value = ''; return; }
+      toast('Загружаем аудио…');
+      try { f.src.value = await storeFile('lesson-media', file, 'mp3'); }
+      catch (error) { toast('Не удалось загрузить аудио: ' + cloudError(error), 'err'); render(); return; }
+      f.fname.value = file.name; f.url.value = ''; edRead(); render(); toast('Аудио загружено', 'ok'); return;
     }
-    if (e.target.dataset.upload) { const file = e.target.files[0]; if (!file) return; try { f[e.target.dataset.upload].value = await readImage(file, 1400); if (f.url) f.url.value = ''; edRead(); render(); toast('Картинка загружена', 'ok'); } catch (err) { toast('Не удалось прочитать файл', 'err'); } }
+    if (e.target.dataset.upload) {
+      const file = e.target.files[0]; if (!file) return;
+      if (!file.type.startsWith('image/')) { toast('Это не картинка', 'err'); e.target.value = ''; return; }
+      try {
+        const data = file.type === 'image/gif' && file.size < MEDIA_MAX ? null : await readImage(file, 1600);
+        if (LL_CLOUD) toast('Загружаем картинку…');
+        f[e.target.dataset.upload].value = LL_CLOUD ? await Cloud.upload('lesson-media', data ? await dataUrlBlob(data) : file, data ? 'jpg' : 'gif') : (data || await storeFile('lesson-media', file, 'gif'));
+        if (f.url) f.url.value = ''; edRead(); render(); toast('Картинка загружена', 'ok');
+      } catch (err) { toast(err?.code ? 'Не удалось загрузить картинку: ' + cloudError(err) : 'Не удалось прочитать файл', 'err'); }
+    }
+    else if (e.target.dataset.uploadVideo != null) {
+      const file = e.target.files[0]; if (!file) return;
+      if (!/^video\/(mp4|webm|quicktime)$/.test(file.type)) { toast('Нужен видеофайл mp4, webm или mov', 'err'); e.target.value = ''; return; }
+      if (file.size > MEDIA_MAX) { toast(`Видео ${(file.size / 1048576).toFixed(1)} МБ — можно до 50 МБ. Для длинных видео вставьте ссылку на YouTube.`, 'err'); e.target.value = ''; return; }
+      toast('Загружаем видео… Это может занять минуту.');
+      try { f.url.value = await Cloud.upload('lesson-media', file, 'mp4'); edRead(); render(); toast('Видео загружено', 'ok'); }
+      catch (err) { toast('Не удалось загрузить видео: ' + cloudError(err), 'err'); }
+    }
     else { edRead(); edPreview(); }
   };
   $('#ed-type').onchange = e => { const type = e.target.value; ED.ex = { ...ED.ex, type, data: T[type].def() }; render(); };

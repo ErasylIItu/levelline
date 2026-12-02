@@ -88,8 +88,16 @@ function viewAuth(mode) {
       <div class="field"><label class="label" for="verify-code">Код из письма</label><input class="input" id="verify-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required autofocus></div>
       <p class="hint mb" id="verify-message" role="status"></p><button class="btn primary block" type="submit">Подтвердить почту</button><button class="btn ghost block mt-s" type="button" id="resend-code">Отправить код ещё раз</button></form>
       <p class="center mt small"><a href="#/login">Войти с паролем</a></p><p class="center mt-s small"><a href="#/register">К регистрации</a></p></div>`
-    : mode === 'recover' || mode === 'new-password'
-    ? `<div class="auth-box"><h1>${mode === 'recover' ? 'Восстановление пароля' : 'Новый пароль'}</h1><form id="recover-form" class="mt-l"><div class="field"><label class="label">${mode === 'recover' ? 'Электронная почта<input class="input" name="email" type="email" autocomplete="email" required>' : 'Пароль<input class="input" name="pass" type="password" minlength="8" autocomplete="new-password" required>'}</label></div><p id="recover-message" class="hint" aria-live="polite"></p><button class="btn primary block">${mode === 'recover' ? 'Отправить ссылку' : 'Сохранить пароль'}</button></form><p class="center mt small"><a href="#/login">Ко входу</a></p></div>`
+    : mode === 'recover'
+    ? (recoveryEmail
+      ? `<div class="auth-box"><h1>Новый пароль</h1><p class="muted mt-s">Мы отправили код на <b>${esc(recoveryEmail)}</b>. Введите его и придумайте новый пароль. Письмо может прийти в течение минуты — загляните и в «Спам».</p>
+        <form id="recover-code-form" class="mt-l"><div class="field"><label class="label" for="rc-code">Код из письма</label><input class="input" id="rc-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required autofocus></div>
+        <div class="field"><label class="label" for="rc-pass">Новый пароль</label><input class="input" id="rc-pass" name="pass" type="password" minlength="8" autocomplete="new-password" required><div class="hint">Минимум 8 символов</div></div>
+        <p class="hint mb" id="recover-message" role="alert" style="color:var(--bad)"></p><button class="btn primary block" type="submit">Сохранить пароль и войти</button><button class="btn ghost block mt-s" type="button" id="recover-resend">Отправить код ещё раз</button></form>
+        <p class="center mt small"><a href="#/recover" data-act="recover-other">Другая почта</a> · <a href="#/login">Ко входу</a></p></div>`
+      : `<div class="auth-box"><h1>Восстановление пароля</h1><p class="muted mt-s">Укажите почту аккаунта — мы пришлём код для смены пароля.</p><form id="recover-form" class="mt-l"><div class="field"><label class="label" for="rv-email">Электронная почта</label><input class="input" id="rv-email" name="email" type="email" autocomplete="email" required autofocus></div><p id="recover-message" class="hint" role="alert" style="color:var(--bad)"></p><button class="btn primary block">Получить код</button></form><p class="center mt small"><a href="#/login">Ко входу</a></p></div>`)
+    : mode === 'new-password'
+    ? `<div class="auth-box"><h1>Новый пароль</h1><p class="muted mt-s">Придумайте новый пароль для входа.</p><form id="new-password-form" class="mt-l"><div class="field"><label class="label" for="np-pass">Пароль</label><input class="input" id="np-pass" name="pass" type="password" minlength="8" autocomplete="new-password" required autofocus><div class="hint">Минимум 8 символов</div></div><p id="recover-message" class="hint" role="alert" style="color:var(--bad)"></p><button class="btn primary block">Сохранить пароль</button></form><p class="center mt small"><a href="#/login" data-act="logout">Ко входу</a></p></div>`
     : `<div class="auth-box"><h1>Регистрация</h1><p class="muted mt-s" id="registration-role-hint" aria-live="polite">${LL_CLOUD ? registrationRoleHint() : 'Создайте аккаунт за минуту.'}</p>${authRolePicker('register')}
       <form id="rf" novalidate><div class="field"><label class="label" for="rf-n">Имя</label><input class="input" id="rf-n" name="name" required autofocus autocomplete="name"></div><div class="field"><label class="label" for="rf-e">Электронная почта</label><input class="input" id="rf-e" name="email" type="email" autocomplete="username" required></div><div class="field"><label class="label" for="rf-p">Пароль</label><input class="input" id="rf-p" name="pass" type="password" minlength="6" autocomplete="new-password" required><div class="hint">Минимум 6 символов</div></div><div class="hint mb" id="rf-err" role="alert" style="color:var(--bad)"></div><button class="btn primary block">Создать аккаунт</button></form>
       <p class="center mt small muted">Уже есть аккаунт? <a class="b" style="color:var(--brand-ink)" href="#/login">Войти</a></p></div>`;
@@ -214,27 +222,72 @@ function cloudAuthAfter() {
     } catch (error) { status.textContent = cloudError(error); }
     finally { cooldown(); }
   };
-  bind('#recover-form', '#recover-message', async (data, status) => {
-    if (cloudRecovery) {
-      await Cloud.password(data.get('pass'));
-      cloudRecovery = false;
-      await Cloud.refresh();
-      goToCabinet();
-    } else {
-      await Cloud.resetPassword(data.get('email').trim());
-      status.textContent = 'Если аккаунт существует, на почту придёт ссылка.';
+  bind('#recover-form', '#recover-message', async data => {
+    const email = data.get('email').trim();
+    if (!(codeWait('recover') && codeEmail('recover') === email.toLowerCase())) {
+      await Cloud.resetPassword(email);
+      markCodeSent(email, 'recover');
     }
+    recoveryEmail = email;
+    render();
   });
+  const finishRecovery = async (pass, status) => {
+    try { await Cloud.password(pass); }
+    catch (error) {
+      // The person remembered the old password after all: they are already signed in, so just continue.
+      if (error?.code !== 'same_password' && !/different from the old/i.test(error?.message || '')) throw error;
+      toast('Это ваш текущий пароль — вы вошли с ним.', 'ok');
+    }
+    cloudRecovery = false;
+    recoveryEmail = '';
+    await Cloud.refresh();
+    goToCabinet();
+  };
+  bind('#recover-code-form', '#recover-message', async (data, status) => {
+    const pass = data.get('pass');
+    if (pass.length < 8) { status.textContent = 'Пароль — минимум 8 символов.'; return; }
+    cloudRecovery = true;
+    try { await Cloud.verifyRecovery(recoveryEmail, data.get('code').trim()); }
+    catch (error) { cloudRecovery = false; throw error; }
+    try { await finishRecovery(pass, status); }
+    catch (error) { render(); $('#recover-message').textContent = cloudError(error); }
+  });
+  bind('#new-password-form', '#recover-message', async (data, status) => finishRecovery(data.get('pass'), status));
+  const rcode = $('#rc-code');
+  if (rcode) rcode.oninput = () => { rcode.value = rcode.value.replace(/[^0-9]/g, ''); };
+  const rresend = $('#recover-resend');
+  if (rresend) {
+    const label = rresend.textContent;
+    const tick = () => {
+      if (!rresend.isConnected) { clearInterval(tick.t); return; }
+      const left = codeWait('recover');
+      rresend.disabled = left > 0;
+      rresend.textContent = left > 0 ? `Новый код через ${left} с` : label;
+      if (!left) clearInterval(tick.t);
+    };
+    const start = () => { clearInterval(tick.t); tick(); tick.t = setInterval(tick, 1000); };
+    start();
+    rresend.onclick = async () => {
+      if (rresend.disabled || codeWait('recover')) return;
+      rresend.disabled = true;
+      const status = $('#recover-message');
+      try { await Cloud.resetPassword(recoveryEmail); markCodeSent(recoveryEmail, 'recover'); status.style.color = ''; status.textContent = 'Новый код отправлен. Используйте код из последнего письма.'; rcode.value = ''; rcode.focus(); }
+      catch (error) { status.style.color = 'var(--bad)'; status.textContent = cloudError(error); }
+      finally { start(); }
+    };
+  }
 }
 
 let cloudRecovery = false;
 let cloudReady = !LL_CLOUD;
+let recoveryEmail = '';
 const CODE_KEY = 'levelline:code-sent';
-function markCodeSent(email = '') { try { localStorage.setItem(CODE_KEY, Date.now() + '|' + email.trim().toLowerCase()); } catch {} }
-function codeEmail() { try { return (localStorage.getItem(CODE_KEY) || '').split('|')[1] || ''; } catch { return ''; } }
-function codeWait() {
+const codeKey = kind => kind === 'recover' ? CODE_KEY + ':recover' : CODE_KEY;
+function markCodeSent(email = '', kind = 'signup') { try { localStorage.setItem(codeKey(kind), Date.now() + '|' + email.trim().toLowerCase()); } catch {} }
+function codeEmail(kind = 'signup') { try { return (localStorage.getItem(codeKey(kind)) || '').split('|')[1] || ''; } catch { return ''; } }
+function codeWait(kind = 'signup') {
   let at = 0;
-  try { at = Number((localStorage.getItem(CODE_KEY) || '').split('|')[0]) || 0; } catch {}
+  try { at = Number((localStorage.getItem(codeKey(kind)) || '').split('|')[0]) || 0; } catch {}
   return Math.max(0, Math.ceil((at + 60000 - Date.now()) / 1000));
 }
 const roleName = role => role === 'teacher' ? 'учитель' : 'ученик';
@@ -248,6 +301,7 @@ let lastPath = '';
 function render() {
   const r = route(), u = me(), app = $('#app'), p = r.parts;
   if (!cloudReady) return;
+  if (LL_CLOUD && Cloud?.takeSessionEnded?.()) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
   if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); return; }
   if (p[0] !== 's' || p[1] !== 'lesson') LP = null;
   document.body.classList.remove('menu-open');
@@ -304,9 +358,10 @@ const MAINACT = {
   'modal-close': () => closeModal(),
   'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
   'menu': () => { document.body.classList.toggle(compactMenu.matches ? 'menu-open' : 'menu-collapsed'); syncSidebar(); },
+  'recover-other': () => { recoveryEmail = ''; location.hash = '#/recover'; render(); },
   'logout': async () => {
     if (!LL_CLOUD) { logout(); return; }
-    try { cloudRecovery = false; AUI.loginRole = 'student'; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
+    try { cloudRecovery = false; recoveryEmail = ''; AUI.loginRole = 'student'; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
     catch (error) { toast(cloudError(error), 'err'); }
   },
   'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; },
@@ -397,7 +452,8 @@ window.addEventListener('storage', e => {
       window.addEventListener('focus', sync);
       setInterval(sync, 20000);
     } catch (error) {
-      $('#app').innerHTML = `<main class="page"><h1>Не удалось подключиться</h1><p>${esc(cloudError(error))}</p><a href="./">Попробовать снова</a></main>`;
+      $('#app').innerHTML = `<main class="page" style="max-width:520px;margin:12vh auto;text-align:center"><h1>Не удалось подключиться</h1><p class="muted mt-s">${esc(cloudError(error))}</p><button class="btn primary mt" onclick="location.reload()">Попробовать снова</button></main>`;
+      window.addEventListener('online', () => location.reload(), { once: true });
     }
     return;
   }

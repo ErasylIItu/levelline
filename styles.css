@@ -775,3 +775,7 @@ p,.hint,.meta{text-wrap:pretty}
   .top{padding-inline:10px;gap:6px}
 }
 @media(max-width:345px){.top .logo{font-size:16px;gap:6px}.top .logo img{width:28px;height:28px}}
+
+.spinner{width:18px;height:18px;flex:none;border-radius:50%;border:2px solid var(--line, #ddd);border-top-color:var(--brand, #4f46e5);animation:ll-spin .8s linear infinite}
+@keyframes ll-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:2.4s}}

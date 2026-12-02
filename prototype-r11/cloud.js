@@ -92,19 +92,59 @@ function cloudBlank() {
 }
 
 function cloudError(error) {
-  return ({
+  const code = error?.code || error?.error_code || '';
+  const text = String(error?.message || error || '');
+  const known = ({
     invalid_credentials: 'Проверьте почту и пароль.',
-    email_not_confirmed: 'Сначала подтвердите почту.',
+    email_not_confirmed: 'Сначала подтвердите почту: введите код из письма.',
     signup_disabled: 'Регистрация пока закрыта. Попробуйте позже.',
     email_address_not_authorized: 'Письма на этот адрес пока недоступны.',
-    otp_expired: 'Код неверный, просрочен или уже использован. Если вы уже подтвердили почту, войдите с паролем. Иначе запросите новый код.',
-    over_email_send_rate_limit: 'Новый код можно запросить раз в минуту. Подождите немного.',
+    email_address_invalid: 'Проверьте адрес почты.',
+    validation_failed: 'Проверьте, правильно ли заполнены поля.',
+    otp_expired: 'Код неверный, просрочен или уже использован. Запросите новый код.',
+    over_email_send_rate_limit: 'Письмо уже отправлено. Новое можно запросить через минуту.',
+    over_request_rate_limit: 'Слишком много попыток подряд. Подождите пару минут и попробуйте снова.',
+    over_sms_send_rate_limit: 'Слишком много попыток подряд. Подождите пару минут.',
+    same_password: 'Это ваш текущий пароль. Придумайте другой или просто войдите с ним.',
+    weak_password: 'Пароль слишком простой. Используйте минимум 8 символов, буквы и цифры.',
+    user_already_exists: 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.',
+    email_exists: 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.',
+    user_not_found: 'Аккаунт не найден. Проверьте почту или зарегистрируйтесь.',
+    user_banned: 'Этот аккаунт заблокирован.',
+    session_not_found: 'Сессия закончилась. Войдите снова.',
+    session_expired: 'Сессия закончилась. Войдите снова.',
+    refresh_token_not_found: 'Сессия закончилась. Войдите снова.',
+    refresh_token_already_used: 'Сессия закончилась. Войдите снова.',
+    reauthentication_needed: 'Для смены пароля войдите заново.',
+    reauthentication_not_valid: 'Код подтверждения неверный. Попробуйте ещё раз.',
+    bad_jwt: 'Сессия закончилась. Войдите снова.',
+    flow_state_expired: 'Ссылка устарела. Запросите новую.',
+    flow_state_not_found: 'Ссылка устарела. Запросите новую.',
+    otp_disabled: 'Вход по коду отключён.',
+    request_timeout: 'Сервер отвечает слишком долго. Попробуйте ещё раз.',
+    conflict: 'Данные изменились. Обновите страницу.',
+    unexpected_failure: 'Не удалось отправить письмо. Попробуйте через минуту.',
     P0002: 'Ученик должен сначала зарегистрироваться и подтвердить почту.',
-    '42501': 'Нет доступа к этому действию.',
-    '40001': 'Данные изменены в другой вкладке. Скопируйте текущие правки и обновите страницу.',
+    '42501': 'Нет доступа к этому действию. Попробуйте выйти и войти снова.',
+    '40001': 'Эти данные уже изменили на другом устройстве или в другой вкладке. Нажмите «Обновить», чтобы загрузить свежую версию.',
     '23514': 'Проверьте состояние урока и пропущенные задания.',
     '22023': 'Проверьте формат или размер данных.',
-  })[error.code] || 'Связь с Supabase прервалась. Попробуйте ещё раз.';
+    '22001': 'Слишком длинный текст. Сократите его.',
+    '54000': 'Слишком много данных за раз. Уменьшите файл или урок.',
+    PGRST301: 'Сессия закончилась. Войдите снова.',
+    PGRST303: 'Сессия закончилась. Войдите снова.',
+  })[code];
+  if (known) return known;
+  if (/same.*password|different from the old/i.test(text)) return 'Это ваш текущий пароль. Придумайте другой или просто войдите с ним.';
+  if (/password should be at least|weak/i.test(text)) return 'Пароль слишком короткий: нужно минимум 8 символов.';
+  if (/rate limit|too many/i.test(text) || error?.status === 429) return 'Слишком много попыток подряд. Подождите минуту и попробуйте снова.';
+  if (/sending.*email|smtp/i.test(text)) return 'Не удалось отправить письмо. Попробуйте через минуту.';
+  if (/jwt|refresh token|session/i.test(text) || error?.status === 401) return 'Сессия закончилась. Войдите снова.';
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Нет интернета. Проверьте подключение и попробуйте снова.';
+  if (/fetch|network|load failed|timeout|aborted/i.test(text) || error?.name === 'AuthRetryableFetchError') return 'Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.';
+  if (error?.status >= 500) return 'Сервер временно недоступен. Попробуйте через минуту.';
+  console.warn('Level Line error', error);
+  return 'Что-то пошло не так. Попробуйте ещё раз.' + (code ? ` (${code})` : '');
 }
 
 async function openCloud() {
@@ -114,7 +154,8 @@ async function openCloud() {
   const rpc = async (method, args) => value(await client.rpc(method, args));
   const redirect = new URL(location.pathname, location.origin).href;
   let actor = null, requestedRole = null, revision = 0, savedWorkspace = '', savedPersonal = '', saving = Promise.resolve();
-  let refreshInFlight = null, queued = 0, conflict = false;
+  let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false;
+  const mediaCache = new Map();
 
   function personal(state, id) {
     const user = state.users.find(row => row.id === id);
@@ -139,13 +180,34 @@ async function openCloud() {
     if (JSON.stringify(S) !== JSON.stringify(next)) S = next;
   }
 
+  const deadSession = error => ['42501', 'PGRST301', 'PGRST303', 'bad_jwt', 'session_not_found', 'session_expired',
+    'user_not_found', 'refresh_token_not_found', 'refresh_token_already_used'].includes(error?.code)
+    || error?.status === 401 || /jwt|refresh token|confirm your email/i.test(error?.message || '');
+  async function dropSession() {
+    try { await client.auth.signOut({ scope: 'local' }); } catch {}
+    actor = null; requestedRole = null; conflict = false; S = cloudBlank();
+    sessionEnded = true;
+    savedWorkspace = savedPersonal = '';
+  }
+
   async function refresh() {
     if (refreshInFlight) return refreshInFlight;
     const pending = (async () => {
       await saving;
-      const session = value(await client.auth.getSession()).session;
+      let session = null;
+      try { session = value(await client.auth.getSession()).session; }
+      catch (error) { if (deadSession(error)) { await dropSession(); return; } throw error; }
       if (!session) { actor = null; requestedRole = null; S = cloudBlank(); return; }
-      const state = await rpc('prototype_state');
+      let state;
+      try { state = await rpc('prototype_state'); }
+      catch (error) {
+        // The account was deleted, its email is not confirmed, or the token is broken:
+        // check with the server and, if so, forget the session instead of hanging.
+        if (!deadSession(error)) throw error;
+        const { data, error: userError } = await client.auth.getUser();
+        if (userError || !data?.user || !data.user.email_confirmed_at) { await dropSession(); return; }
+        throw error;
+      }
       if (actor && (queued || conflict)) return;
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
@@ -178,6 +240,38 @@ async function openCloud() {
 
   return {
     actor: () => actor,
+    hasConflict: () => conflict,
+    async resolveConflict(keepMine) {
+      await saving.catch(() => {});
+      const mine = keepMine ? JSON.stringify(cloudWorkspace(S)) : '';
+      const state = await rpc('prototype_state');
+      if (keepMine && state.teacher) {
+        revision = await rpc('prototype_save', { p_revision: state.revision, p_content: JSON.parse(mine) });
+        conflict = false;
+        savedWorkspace = mine;
+        await refresh();
+        return;
+      }
+      conflict = false;
+      apply(state);
+    },
+    async upload(bucket, blob, ext) {
+      if (!actor) throw { code: 'session_not_found' };
+      const name = `${actor}/${crypto.randomUUID().replace(/-/g, '')}.${ext}`;
+      const contentType = (blob.type || 'application/octet-stream').split(';')[0];
+      value(await client.storage.from(bucket).upload(name, blob, { contentType, cacheControl: '31536000', upsert: false }));
+      return bucket === 'lesson-media' ? client.storage.from(bucket).getPublicUrl(name).data.publicUrl : `storage:${bucket}/${name}`;
+    },
+    async mediaUrl(ref) {
+      const hit = mediaCache.get(ref);
+      if (hit && hit.until > Date.now()) return hit.url;
+      const [, bucket, path] = ref.match(/^storage:([a-z-]+)\/(.+)$/) || [];
+      if (!bucket) return ref;
+      const { signedUrl } = value(await client.storage.from(bucket).createSignedUrl(path, 3600));
+      mediaCache.set(ref, { url: signedUrl, until: Date.now() + 50 * 60000 });
+      return signedUrl;
+    },
+    takeSessionEnded() { const ended = sessionEnded; sessionEnded = false; return ended; },
     requestedRole: () => requestedRole,
     refresh, persist,
     busy: () => Boolean(queued) || conflict,
@@ -219,13 +313,17 @@ async function openCloud() {
     },
     async signOut() {
       await saving;
-      value(await client.auth.signOut());
+      try { value(await client.auth.signOut()); }
+      catch { await client.auth.signOut({ scope: 'local' }).catch(() => {}); }
       actor = null;
       requestedRole = null;
       conflict = false;
       S = cloudBlank();
     },
     async resetPassword(email) { value(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },
+    async verifyRecovery(email, token) {
+      value(await client.auth.verifyOtp({ email, token, type: 'recovery' }));
+    },
     async password(next, current) { value(await client.auth.updateUser({ password: next, ...(current ? { current_password: current } : {}) })); },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
     async template(id) { return rpc('prototype_template', { p_id: id }); },
