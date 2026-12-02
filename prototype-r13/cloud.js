@@ -149,8 +149,24 @@ function cloudError(error) {
   return 'Что-то пошло не так. Попробуйте ещё раз.' + (code ? ` (${code})` : '');
 }
 
+/* The Supabase library comes from a CDN. If one CDN is slow or blocked, try the next one. */
+const SUPABASE_CDNS = [
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm',
+  'https://esm.sh/@supabase/supabase-js@2.102.0?bundle',
+];
+const withTimeout = (promise, ms, code = 'request_timeout') => Promise.race([promise,
+  new Promise((_, reject) => setTimeout(() => reject({ code, message: 'timeout' }), ms))]);
+async function loadSupabase() {
+  let last;
+  for (const url of SUPABASE_CDNS) {
+    try { return await withTimeout(import(url), 12000); }
+    catch (error) { last = error; console.warn('Supabase library failed from', url, error); }
+  }
+  throw last || { code: 'request_timeout' };
+}
+
 async function openCloud() {
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm');
+  const { createClient } = await loadSupabase();
   const client = createClient('https://izquloyftswhpxkkdvoa.supabase.co', 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D');
   const value = ({ data, error }) => { if (error) throw error; return data; };
   const rpc = async (method, args) => value(await client.rpc(method, args));

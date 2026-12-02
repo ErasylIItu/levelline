@@ -431,7 +431,8 @@ window.addEventListener('beforeunload', e => {
   const t = localStorage.getItem('levelline:theme'); if (t) document.documentElement.dataset.theme = t;
   if (LL_CLOUD) {
     S = cloudBlank();
-    $('#app').innerHTML = '<main class="page"><p>Подключаем Level Line…</p></main>';
+    $('#app').innerHTML = '<main class="page boot-wait" style="max-width:520px;margin:18vh auto;text-align:center"><span class="spinner" style="display:inline-block;width:28px;height:28px"></span><p class="mt">Подключаем Level Line…</p><p class="small muted mt-s" id="boot-slow" hidden>Соединение медленное. Подождите ещё немного или <a href="./" id="boot-reload">обновите страницу</a>.</p></main>';
+    const slow = setTimeout(() => { const n = $('#boot-slow'); if (n) n.hidden = false; }, 6000);
     try {
       Cloud = await openCloud();
       Cloud.authChanged(async event => {
@@ -442,7 +443,8 @@ window.addEventListener('beforeunload', e => {
           if (cloudReady && !cloudRecovery) render();
         } catch (error) { toast(cloudError(error), 'err'); }
       });
-      await Cloud.refresh();
+      await withTimeout(Cloud.refresh(), 25000);
+      clearTimeout(slow);
       cloudReady = true;
       render();
       const sync = async () => {
@@ -456,6 +458,7 @@ window.addEventListener('beforeunload', e => {
       window.addEventListener('focus', sync);
       setInterval(sync, 20000);
     } catch (error) {
+      clearTimeout(slow);
       $('#app').innerHTML = `<main class="page" style="max-width:520px;margin:12vh auto;text-align:center"><h1>Не удалось подключиться</h1><p class="muted mt-s">${esc(cloudError(error))}</p><button class="btn primary mt" id="boot-retry">Попробовать снова</button></main>`;
       $('#boot-retry').onclick = () => location.reload();
       window.addEventListener('online', () => location.reload(), { once: true });
