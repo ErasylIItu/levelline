@@ -28,13 +28,15 @@ function cloudExercise(original) {
       equal('g', raw.split('/').map(norm), raw.trim() ? 'text' : 'any');
       return '[]';
     });
-  } else if (ex.type === 'test') {
+  } else if (ex.type === 'test' || ex.type === 'test_timed' || ex.type === 'video_quiz') {
     for (const question of data.qs) {
       const correct = question.opts.flatMap((option, i) => option.c ? [i] : []);
       equal('s', correct, 'set');
       question.multi = correct.length > 1;
       question.opts = question.opts.map(({ t }) => ({ t }));
     }
+  } else if (ex.type === 'diagram') {
+    data.points = (data.points || []).map(({ x, y, a }) => { equal('g', String(a || '').split('/').map(norm), String(a || '').trim() ? 'text' : 'any'); return { x, y }; });
   } else if (ex.type === 'truefalse') {
     data.items = data.items.map(({ s, v }) => { equal('s', v); return { s }; });
   } else if (ex.type === 'match') {

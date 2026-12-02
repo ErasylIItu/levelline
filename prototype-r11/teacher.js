@@ -265,6 +265,11 @@ const MOCK = {
   image: () => I('image', 's24'), video: () => I('video', 's24'), audio: () => waveBars(14), voice: () => I('mic', 's24') + waveBars(8), essay: () => I('fileText', 's24'), photo: () => I('camera', 's24'), game: () => I('game', 's24'), words: () => I('translate', 's24'),
   note: '<div style="width:100%;border-radius:6px;background:#eef4fd;padding:8px;border-left:3px solid #2f6fd6" class="col gap-s"><span class="mk-line" style="width:50%;background:#2f6fd6;opacity:.5"></span><span class="mk-line" style="width:80%"></span></div>',
   divider: '<div class="wavy" style="width:80%"></div>',
+  test_timed: () => `<div class="col gap-s" style="width:100%"><div class="mk-row">${I('clock', 's16')}<span class="mk-line" style="flex:1;background:var(--brand)"></span></div><div class="mk-row"><span class="mk-dot on"></span><span class="mk-line" style="width:60%"></span></div><div class="mk-row"><span class="mk-dot"></span><span class="mk-line" style="width:48%"></span></div></div>`,
+  video_quiz: () => `<div class="col gap-s" style="width:100%;align-items:center">${I('video', 's24')}<div class="mk-row" style="width:80%"><span class="mk-w on">0:20</span><span class="mk-line" style="flex:1"></span></div></div>`,
+  pdf: () => I('fileText', 's24') + '<span class="mk-w">PDF</span>',
+  diagram: () => `<div style="position:relative;width:70%;height:46px;border-radius:6px;background:var(--surface-2, #eef1f6)"><span class="mk-dot on" style="position:absolute;left:20%;top:30%"></span><span class="mk-dot on" style="position:absolute;left:65%;top:55%"></span></div>`,
+  wordwall: () => I('grid', 's24'), genially: () => I('layers', 's24'),
 };
 const mockOf = t => { const m = MOCK[t]; return typeof m === 'function' ? m() : (m || ''); };
 function templatePicker(lid, sid) {
@@ -327,6 +332,15 @@ function exEditorAfter() {
         f[e.target.dataset.upload].value = LL_CLOUD ? await Cloud.upload('lesson-media', data ? await dataUrlBlob(data) : file, data ? 'jpg' : 'gif') : (data || await storeFile('lesson-media', file, 'gif'));
         if (f.url) f.url.value = ''; edRead(); render(); toast('Картинка загружена', 'ok');
       } catch (err) { toast(err?.code ? 'Не удалось загрузить картинку: ' + cloudError(err) : 'Не удалось прочитать файл', 'err'); }
+    }
+    else if (e.target.dataset.uploadPdf != null) {
+      const file = e.target.files[0]; if (!file) return;
+      if (file.type !== 'application/pdf') { toast('Нужен файл PDF', 'err'); e.target.value = ''; return; }
+      const max = LL_CLOUD ? MEDIA_MAX : AUDIO_MAX;
+      if (file.size > max) { toast(`Файл ${(file.size / 1048576).toFixed(1)} МБ — можно до ${max / 1048576} МБ`, 'err'); e.target.value = ''; return; }
+      toast('Загружаем PDF…');
+      try { f.file.value = await storeFile('lesson-media', file, 'pdf'); f.fname.value = file.name; f.url.value = ''; edRead(); render(); toast('PDF загружен', 'ok'); }
+      catch (err) { toast('Не удалось загрузить PDF: ' + cloudError(err), 'err'); }
     }
     else if (e.target.dataset.uploadVideo != null) {
       const file = e.target.files[0]; if (!file) return;

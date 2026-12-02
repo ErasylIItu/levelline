@@ -384,7 +384,7 @@ const MAINACT = {
 };
 function setTheme(t) { if (t === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('levelline:theme'); } else { document.documentElement.dataset.theme = t; localStorage.setItem('levelline:theme', t); } }
 
-const ACTS = [EXACT, GAMEACT, TRACT, WORDACT, TACT, SACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, TACT, SACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
@@ -452,7 +452,8 @@ window.addEventListener('storage', e => {
       window.addEventListener('focus', sync);
       setInterval(sync, 20000);
     } catch (error) {
-      $('#app').innerHTML = `<main class="page" style="max-width:520px;margin:12vh auto;text-align:center"><h1>Не удалось подключиться</h1><p class="muted mt-s">${esc(cloudError(error))}</p><button class="btn primary mt" onclick="location.reload()">Попробовать снова</button></main>`;
+      $('#app').innerHTML = `<main class="page" style="max-width:520px;margin:12vh auto;text-align:center"><h1>Не удалось подключиться</h1><p class="muted mt-s">${esc(cloudError(error))}</p><button class="btn primary mt" id="boot-retry">Попробовать снова</button></main>`;
+      $('#boot-retry').onclick = () => location.reload();
       window.addEventListener('online', () => location.reload(), { once: true });
     }
     return;

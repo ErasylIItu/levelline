@@ -164,17 +164,22 @@ function poolFor(words, w, field, n = 3) {
 }
 function startGame(mode, words, opts = {}) {
   words = words.filter(w => w.term && w.tr);
-  if (words.length < (mode === 'match' ? 2 : 1)) { toast('Нужно больше слов для игры'); return; }
-  const rounds = randShuffle(words).slice(0, mode === 'match' ? 6 : 20).map(w => {
+  const X = typeof GX !== 'undefined' ? GX[mode] : null;
+  if (words.length < (X?.min || (mode === 'match' || mode === 'search' ? 2 : 1))) { toast('Нужно больше слов для игры'); return; }
+  const rounds = X?.rounds ? X.rounds(words) : randShuffle(words).slice(0, mode === 'match' ? 6 : X?.max || 20).map(w => {
     const r = { w, ok: null, answer: '' };
     if (mode === 'quiz') r.opts = randShuffle([w.term, ...poolFor(words, w, 'term')]);
     if (mode === 'choose') r.opts = randShuffle([w.tr, ...poolFor(words, w, 'tr')]);
     if (mode === 'tf') { r.truth = Math.random() < .55; r.shown = r.truth ? w.tr : (poolFor(words, w, 'tr', 1)[0] || w.tr + '?'); }
     if (mode === 'anagram') { r.letters = randShuffle(w.term.split('')); if (r.letters.join('') === w.term && w.term.length > 1) r.letters.reverse(); r.built = []; }
+    X?.round?.(r, words);
     return r;
   });
+  if (!rounds.length) { toast('Для этой игры не нашлось подходящих слов — добавьте ещё слов в словарь'); return; }
   G = { mode, opts, rounds, i: 0, phase: 'q', flip: false, sel: null, matched: [], miss: 0, tiles: null };
   if (mode === 'match') G.tiles = randShuffle(rounds.flatMap((r, i) => [{ i, t: r.w.term, side: 'a' }, { i, t: r.w.tr, side: 'b' }]));
+  X?.init?.(G);
+  if (!G.rounds.length) { G = null; toast('Для этой игры не нашлось подходящих слов'); return; }
   openModal('<div id="game" aria-live="polite"></div>', 'lg', () => { G = null; try { speechSynthesis.cancel(); } catch (e) { } });
   drawGame();
 }
@@ -186,21 +191,25 @@ function drawGame() {
   const modeName = GAMES.find(x => x.id === G.mode)?.title || '';
   const head = `<div class="play-top"><div class="grow"><div class="b">${esc(gTitle())}</div><div class="xs muted">${esc(modeName)}</div></div><span class="small b muted">${done} / ${R.length}</span></div><div class="bar mb" role="progressbar" aria-valuenow="${done}" aria-valuemax="${R.length}"><i style="width:${done / R.length * 100}%"></i></div>`;
   let body = '';
-  if (G.mode === 'match') body = `<p class="muted mb">Найдите пары: слово и его перевод.</p><div class="mem-grid">${G.tiles.map((t, ti) => `<button class="mem ${G.matched.includes(t.i) ? 'gone' : ''} ${G.sel === ti ? 'sel' : ''} ${G.bad?.includes(ti) ? 'bad' : ''}" data-act="g-mem" data-t="${ti}">${esc(t.t)}</button>`).join('')}</div><p class="small muted mt">Ошибок: ${G.miss}</p>`;
+  const X = typeof GX !== 'undefined' ? GX[G.mode] : null;
+  if (X?.board) body = X.board();
+  else if (G.mode === 'match') body = `<p class="muted mb">Найдите пары: слово и его перевод.</p><div class="mem-grid">${G.tiles.map((t, ti) => `<button class="mem ${G.matched.includes(t.i) ? 'gone' : ''} ${G.sel === ti ? 'sel' : ''} ${G.bad?.includes(ti) ? 'bad' : ''}" data-act="g-mem" data-t="${ti}">${esc(t.t)}</button>`).join('')}</div><p class="small muted mt">Ошибок: ${G.miss}</p>`;
   else if (G.mode === 'flip') body = `<div class="flip ${G.flip ? 'on' : ''}" data-act="g-flip" role="button" tabindex="0" aria-label="Перевернуть карточку"><div class="inner"><div class="face"><div class="col" style="align-items:center">${wordTile(r.w.term, r.w.pic, 'lg')}<div class="big-word mt-s">${esc(r.w.term)}</div><div class="small muted">Нажмите, чтобы перевернуть</div></div></div><div class="face back"><div class="col" style="align-items:center"><div class="big-word">${esc(r.w.tr)}</div><button class="btn icon soft mt" data-act="say" data-t="${esc(r.w.term)}" aria-label="Прослушать">${I('vol')}</button></div></div></div></div><div class="row mt" style="justify-content:center"><button class="btn" data-act="g-know" data-v="0">Ещё учу</button><button class="btn primary" data-act="g-know" data-v="1">${I('check', 's16')} Знаю</button></div>`;
   else {
-    const q = G.mode === 'quiz' ? ['Переведите слово', r.w.tr] : G.mode === 'choose' ? ['Выберите перевод', r.w.term] : G.mode === 'tf' ? ['Верно ли переведено слово?', `${r.w.term} — ${r.shown}`] : G.mode === 'say' ? ['Произнесите по-английски', r.w.tr] : ['Напишите по-английски', r.w.tr];
+    const q = X?.q ? X.q(r) : G.mode === 'quiz' ? ['Переведите слово', r.w.tr] : G.mode === 'choose' ? ['Выберите перевод', r.w.term] : G.mode === 'tf' ? ['Верно ли переведено слово?', `${r.w.term} — ${r.shown}`] : G.mode === 'say' ? ['Произнесите по-английски', r.w.tr] : ['Напишите по-английски', r.w.tr];
     let ans = '';
     if (G.phase === 'q') {
-      if (G.mode === 'quiz' || G.mode === 'choose') ans = `<div class="ans-grid">${r.opts.map((o, i) => `<button class="ans" data-act="g-ans" data-v="${esc(o)}"><span class="k">${i + 1}</span>${esc(o)}</button>`).join('')}</div><button class="btn ghost sm mt" data-act="g-skip">Пока не знаю</button>`;
+      if (X?.ans) ans = X.ans(r);
+      else if (G.mode === 'quiz' || G.mode === 'choose') ans = `<div class="ans-grid">${r.opts.map((o, i) => `<button class="ans" data-act="g-ans" data-v="${esc(o)}"><span class="k">${i + 1}</span>${esc(o)}</button>`).join('')}</div><button class="btn ghost sm mt" data-act="g-skip">Пока не знаю</button>`;
       else if (G.mode === 'tf') ans = `<div class="ans-grid"><button class="ans" data-act="g-tf" data-v="1"><span class="k">1</span>${I('check', 's16')} Верю</button><button class="ans" data-act="g-tf" data-v="0"><span class="k">2</span>${I('x', 's16')} Не верю</button></div>`;
       else if (G.mode === 'anagram') ans = `<div class="slot-line">${r.w.term.split('').map((_, k) => `<span class="slot">${r.built[k] != null ? esc(r.letters[r.built[k]]) : ''}</span>`).join('')}</div><div class="letters">${r.letters.map((l, li) => `<button class="letter ${r.built.includes(li) ? 'used' : ''}" data-act="g-letter" data-l="${li}" ${r.built.includes(li) ? 'disabled' : ''}>${l === ' ' ? '␣' : esc(l)}</button>`).join('')}</div><div class="row mt" style="justify-content:center"><button class="btn sm" data-act="g-undo">${I('undo', 's16')} Стереть</button><button class="btn ghost sm" data-act="g-skip">Пропустить</button></div>`;
       else if (G.mode === 'spell') ans = `<form class="row" id="g-form"><input class="input grow" id="g-in" placeholder="Введите слово" autocomplete="off" spellcheck="false" aria-label="Ваш ответ"><button class="btn primary">Проверить</button></form><button class="btn ghost sm mt" data-act="g-skip">Пропустить</button>`;
       else ans = `<div class="rec"><button class="btn icon primary" data-act="g-listen" aria-label="Сказать вслух">${I('mic')}</button><div class="grow small"><div class="b">Нажмите и скажите вслух</div><div class="muted" id="g-heard">Здесь появится то, что вы скажете</div></div></div><form class="row mt-s" id="g-form"><input class="input grow" id="g-in" placeholder="…или введите текстом" autocomplete="off" aria-label="Ответ текстом"><button class="btn">Проверить</button></form><button class="btn ghost sm mt" data-act="g-skip">Пропустить</button>`;
     }
-    body = `<div class="qcard"><div class="qhead"><div class="grow"><div class="small b muted">${q[0]}</div><div class="big-word mt-s">${esc(q[1])}</div></div>${wordTile(r.w.term, r.w.pic, 'lg')}</div>${G.phase === 'q' ? `<div class="qbody">${ans}</div>` : `<div class="feedback ${r.ok ? 'ok' : 'bad'}"><div class="grow"><div class="b row gap-s" style="color:${r.ok ? 'var(--ok)' : 'var(--bad)'}">${I(r.ok ? 'circleCheck' : 'alert', 's16')} ${r.ok ? 'Верно' : 'Правильный ответ'}</div><div class="row gap-s mt-s"><span class="big-word" style="font-size:24px">${esc(r.w.term)}</span><button class="btn icon sm ghost" data-act="say" data-t="${esc(r.w.term)}" aria-label="Прослушать">${I('vol')}</button></div><div class="muted">${esc(r.w.tr)}</div>${!r.ok && r.answer ? `<div class="small mt-s">Ваш ответ: <s>${esc(r.answer)}</s></div>` : ''}</div><button class="btn primary" data-act="g-next" autofocus>Продолжить ${I('fwd', 's16')}</button></div>`}</div>`;
+    body = `<div class="qcard"><div class="qhead"><div class="grow"><div class="small b muted">${q[0]}</div><div class="big-word mt-s">${esc(q[1])}</div></div>${X?.noTile && G.phase === 'q' ? '' : wordTile(r.w.term, r.w.pic, 'lg')}</div>${G.phase === 'q' ? `<div class="qbody">${ans}</div>` : `<div class="feedback ${r.ok ? 'ok' : 'bad'}"><div class="grow"><div class="b row gap-s" style="color:${r.ok ? 'var(--ok)' : 'var(--bad)'}">${I(r.ok ? 'circleCheck' : 'alert', 's16')} ${r.ok ? 'Верно' : 'Правильный ответ'}</div><div class="row gap-s mt-s"><span class="big-word" style="font-size:24px">${esc(r.w.term)}</span><button class="btn icon sm ghost" data-act="say" data-t="${esc(r.w.term)}" aria-label="Прослушать">${I('vol')}</button></div><div class="muted">${esc(r.w.tr)}</div>${!r.ok && r.answer ? `<div class="small mt-s">Ваш ответ: <s>${esc(r.answer)}</s></div>` : ''}</div><button class="btn primary" data-act="g-next" autofocus>Продолжить ${I('fwd', 's16')}</button></div>`}</div>`;
   }
   box.innerHTML = head + body;
+  if (G.phase === 'q') X?.after?.(box, r);
   const f = $('#g-form'); if (f) f.onsubmit = e => { e.preventDefault(); gAnswer($('#g-in').value, norm($('#g-in').value) === norm(r.w.term)); };
   setTimeout(() => (box.querySelector('#g-in') || box.querySelector('[autofocus]'))?.focus(), 30);
 }
