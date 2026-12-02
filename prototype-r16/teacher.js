@@ -315,6 +315,7 @@ function exEditorAfter() {
   edPreview();
   let tm; f.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { edRead(); edPreview(); }, 160); };
   f.onchange = async e => {
+    if (ED?.ex.type === 'diagram' && e.target.name === 'url') { edRead(); render(); return; }
     if (e.target.dataset.uploadAudio != null) {
       const file = e.target.files[0]; if (!file) return;
       if (!file.type.startsWith('audio/')) { toast('Это не аудиофайл', 'err'); return; }
@@ -365,7 +366,17 @@ function edSettingsModal() {
 function edSave() {
   edRead(); const ex = ED.ex, l = lessonOf(ED.lid);
   if (ex.type.startsWith('gap') && !gapsOf(ex.data.text).length) { toast('Добавьте хотя бы один пропуск в квадратных скобках', 'err'); return; }
-  if (ex.type === 'test' && ex.data.qs.some(q => !q.opts.some(o => o.c))) { toast('В каждом вопросе отметьте правильный ответ', 'err'); return; }
+  if (['test', 'test_timed', 'video_quiz'].includes(ex.type) && ex.data.qs.some(q => !q.opts.some(o => o.c))) { toast('В каждом вопросе отметьте правильный ответ', 'err'); return; }
+  if (['test', 'test_timed', 'video_quiz'].includes(ex.type) && ex.data.qs.some(q => !String(q.q || '').trim() || q.opts.some(o => !String(o.t || '').trim()))) { toast('Заполните текст каждого вопроса и всех вариантов', 'err'); return; }
+  const need = { image: [ex.data.url, 'Добавьте картинку: ссылку или файл'], video: [ex.data.url, 'Добавьте ссылку на видео или загрузите файл'],
+    audio: [ex.data.src, 'Загрузите аудиофайл или вставьте ссылку'], pdf: [ex.data.url, 'Загрузите PDF или вставьте ссылку'],
+    video_quiz: [ex.data.url, 'Добавьте ссылку на видео'], diagram: [ex.data.img, 'Добавьте картинку'],
+    wordwall: [ex.data.code, 'Вставьте ссылку или код Wordwall'], genially: [ex.data.code, 'Вставьте ссылку или код Genially'] }[ex.type];
+  if (need && !String(need[0] || '').trim()) { toast(need[1], 'err'); return; }
+  if ((ex.type === 'wordwall' || ex.type === 'genially') && !embedFrom(ex.data.code, ex.type === 'wordwall' ? ['wordwall.net'] : ['genial.ly', 'genially.com'])) { toast(`Ссылка не похожа на ${T[ex.type].label}. Проверьте адрес`, 'err'); return; }
+  if (ex.type === 'video_quiz' && !ytId(ex.data.url) && !/^(https:|blob:|data:)/.test(ex.data.url)) { toast('Ссылка на видео должна начинаться с https://', 'err'); return; }
+  if (ex.type === 'diagram' && !ex.data.points.length) { toast('Нажмите на картинку, чтобы поставить хотя бы одну точку', 'err'); return; }
+  if (ex.type === 'diagram' && ex.data.points.some(p => !String(p.a || '').trim())) { toast('Напишите правильную подпись для каждой точки', 'err'); return; }
   if (ex.type === 'game' && ex.data.words.length < 2) { toast('Добавьте минимум 2 слова для игры', 'err'); return; }
   if (ED.isNew) secList(l, ED.sid).push(ex); else { const f = findEx(l, ex.id); f.list[f.i] = ex; }
   Object.keys(DR).forEach(k => k.endsWith('|' + ex.id) && delete DR[k]);

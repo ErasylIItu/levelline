@@ -380,7 +380,7 @@ function commentBlock(ex, st) {
   const c = S.comments?.[st.k];
   if (st.ctx.canComment) {
     if (!st.A) return '';
-    return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Комментарий ученику</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea><div class="row mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить комментарий' : 'Отправить комментарий'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Ученик увидит комментарий под своим ответом</span>' : ''}</div></div>`;
+    return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Комментарий ученику</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea><div class="row wrap mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить комментарий' : 'Отправить комментарий'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Ученик увидит комментарий под своим ответом</span>' : ''}</div></div>`;
   }
   if (c && st.ctx.mode !== 'preview') { const by = userById(c.by); return `<div class="t-comment">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Учитель')} <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${txt(c.text)}</div></div>`; }
   return '';
@@ -436,6 +436,13 @@ async function sendCloudExercise(k, payload) {
     toast('Ответ отправлен учителю', 'ok');
   } catch (error) { toast(cloudError(error), 'err'); }
   finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
+}
+/* Did the student touch the exercise at all? (Reordering always counts as an answer.) */
+function hasAnswer(ex, d) {
+  if (ex.type === 'order_text') return true;
+  const any = v => v == null ? false : typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' || typeof v === 'boolean' ? true
+    : Array.isArray(v) ? v.some(any) : typeof v === 'object' ? Object.values(v).some(any) : false;
+  return any(d || {});
 }
 function checkEx(k) {
   const entry = REG[k];
@@ -555,6 +562,8 @@ const EXACT = {
   },
   'ex-check': el => {
     const k = kOf(el);
+    const entry = REG[k];
+    if (entry && !getA(k, entry.ctx) && !hasAnswer(entry.ex, DR[k])) { toast('Сначала ответьте хотя бы на один вопрос'); return; }
     if (REG[k]?.ctx.mode === 'student' && navigator.locks) {
       navigator.locks.request('levelline:auto-submission', () => checkEx(k));
     } else checkEx(k);
