@@ -399,6 +399,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if ($('#ctx-menu')) closeMenu(); else if ($('#modal-root .overlay')) closeModal(); else if (document.body.classList.contains('menu-open') && !$('.gap-menu:popover-open')) { document.body.classList.remove('menu-open'); syncSidebar(); } }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]:not(button)')) { e.preventDefault(); e.target.click(); }
 });
+/* The app is a single page: a form must never reload it (inline handlers are blocked by the CSP). */
+document.addEventListener('submit', e => e.preventDefault(), true);
 document.addEventListener('input', e => exInput(e));
 document.addEventListener('change', exFile);
 window.addEventListener('hashchange', () => {

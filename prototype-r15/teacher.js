@@ -293,7 +293,7 @@ function viewExEditor(parts) {
   const back = `#/t/lesson/${lid}?s=${Math.max(0, l.sections.findIndex(s => s.id === ED.sid))}`;
   return `<div class="ed-top"><a class="btn icon ghost" href="${back}" aria-label="Закрыть без сохранения">${I('x')}</a><div class="grow"><div class="b">${ED.isNew ? 'Новое упражнение' : 'Редактирование'}</div><div class="xs muted">${esc(l.title)}</div></div><label class="sr" for="ed-type">Тип упражнения</label><select class="input" id="ed-type" style="max-width:280px;height:38px">${Object.keys(T).map(k => `<option value="${k}" ${k === ex.type ? 'selected' : ''}>${esc(T[k].label)}</option>`).join('')}</select><button class="btn icon" data-act="ed-settings" aria-label="Настройки упражнения" title="Настройки">${I('gear')}</button><button class="btn primary" data-act="ed-save">${I('check', 's16')} Сохранить</button></div>
   <div class="ed-body"><div class="row mb"><div class="ibox lg">${I(t.icon, 's24')}</div><div><h2>${esc(t.label)}</h2><p class="small muted">${t.auto ? 'Проверяется автоматически' : t.review ? 'Ответ проверяете вы — в уроке, с комментарием' : t.game ? 'Игра на словах урока' : 'Учебный материал без проверки'}</p></div></div>
-  <form id="ex-form" class="card" onsubmit="return false">
+  <form id="ex-form" class="card" novalidate>
     ${t.noHead && ex.type !== 'note' ? '' : `<div class="field"><label class="label" for="ed-title">Заголовок</label><input class="input" id="ed-title" name="_title" value="${esc(ex.title)}" placeholder="Например, Write am, is or are"></div>`}
     ${t.editor(ex)}
     <details ${ex.note ? 'open' : ''} class="mt"><summary class="btn sm ghost" style="width:auto;display:inline-flex">${I('pin', 's16')} Заметка для учителя</summary><textarea class="input mt-s" name="_note" rows="2" placeholder="Видите только вы: как провести упражнение, на что обратить внимание">${esc(ex.note)}</textarea></details>
@@ -310,6 +310,8 @@ function edPreview() {
 }
 function exEditorAfter() {
   const f = $('#ex-form'); if (!f) return;
+  // Enter in a field must not press «Сохранить» or «Отмена»: only real clicks do.
+  f.querySelectorAll('button:not([type])').forEach(b => { b.type = 'button'; });
   edPreview();
   let tm; f.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { edRead(); edPreview(); }, 160); };
   f.onchange = async e => {
