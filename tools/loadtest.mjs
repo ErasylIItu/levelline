@@ -18,7 +18,7 @@ import { writeFileSync } from 'node:fs';
 
 const BASE = 'https://izquloyftswhpxkkdvoa.supabase.co';
 const PUBLISHABLE = 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D';
-const SECRET = process.env.SUPABASE_SECRET_KEY;
+const SECRET = process.env.SUPABASE_SECRET_KEY?.trim();
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? Number(process.argv[i + 1]) : def; };
 const STUDENTS = arg('students', 300), MINUTES = arg('minutes', 8);
 const POLL_MS = 20000, FULL_MS = 300000;
@@ -26,6 +26,7 @@ const AUTO = new Set(['gap_input', 'gap_select', 'gap_drag', 'test', 'truefalse'
   'unscramble', 'columns', 'test_timed', 'video_quiz', 'diagram']);
 
 if (!SECRET) { console.error('Set SUPABASE_SECRET_KEY first (Supabase → Project Settings → API Keys → secret key).'); process.exit(1); }
+if (!/^(sb_secret_|eyJ)/.test(SECRET.trim())) { console.error('This does not look like a secret key: it should start with sb_secret_ (or eyJ for the legacy service_role key). Check that you copied the whole key, not the masked one.'); process.exit(1); }
 if (!(STUDENTS >= 1 && STUDENTS <= 1000) || !(MINUTES > 0 && MINUTES <= 30)) { console.error('Bad --students or --minutes'); process.exit(1); }
 
 const run = Date.now().toString(36);
@@ -46,13 +47,17 @@ function record(op, ms, bytes, error) {
 async function call(op, path, { key = PUBLISHABLE, token, body } = {}) {
   const t0 = performance.now(); inFlight++; peakInFlight = Math.max(peakInFlight, inFlight);
   try {
+    // New-style keys (sb_secret_…, sb_publishable_…) go only in `apikey`; Authorization carries a user's JWT
+    // (or a legacy service_role JWT key).
+    const bearer = token || (/^eyJ/.test(key) ? key : null);
     const res = await fetch(BASE + path, { method: 'POST', body: JSON.stringify(body ?? {}),
-      headers: { apikey: key, Authorization: `Bearer ${token || key}`, 'Content-Type': 'application/json' } });
+      headers: { apikey: key, ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), 'Content-Type': 'application/json' } });
     const text = await res.text();
     let json = null; try { json = JSON.parse(text); } catch {}
     const error = res.ok ? null : `${res.status} ${json?.code || json?.error_code || json?.error || ''}`.trim();
     record(op, performance.now() - t0, text.length, error);
-    return { ok: res.ok, json, error };
+    const detail = res.ok ? null : `${error} ${json?.msg || json?.message || json?.error_description || text.slice(0, 120)}`;
+    return { ok: res.ok, json, error: detail };
   } catch (e) {
     record(op, performance.now() - t0, 0, 'network ' + (e.cause?.code || e.message));
     return { ok: false, error: 'network' };
