@@ -14,7 +14,7 @@ const NAV = {
 };
 function navCount(n) {
   const u = me();
-  if (u.role === 'teacher' && n[0] === '#/t/home') return pendingAnswers(u).length;
+  if (u.role === 'teacher' && n[0] === '#/t/home') return pendingAnswers(u).length + coldWaiting(u);
   if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
   return 0;
 }

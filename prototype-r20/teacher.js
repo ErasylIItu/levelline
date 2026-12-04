@@ -15,9 +15,27 @@ const coverEl = (c, size = '') => `<div class="cover ${size}" style="background:
 let CUR_LESSON = null; const currentLessonId = () => CUR_LESSON;
 
 const lessonCompletionKey = (sid, cid, lid) => `${sid}|${cid}|${lid}`;
+/* Lessons without activity for 30 days come from the server as a summary only ("cold");
+   their answers are loaded when the teacher opens the lesson (Cloud.loadLesson). */
+const isCold = (cid, lid) => LL_CLOUD && (S.coldLessons || []).includes(`${cid}|${lid}`);
+const coldSummary = (sid, cid, lid) => S.lessonSummary?.[`${sid}|${cid}|${lid}`] || { done: 0, wait: 0 };
+function coldLessonList(u = me(), all = false) {
+  const out = [];
+  if (!LL_CLOUD || !S.coldLessons?.length) return out;
+  for (const c of myClasses(u)) for (const cl of c.lessons) {
+    const l = lessonOf(cl.id);
+    if (!l || !isCold(c.id, cl.id)) continue;
+    const sums = c.students.map(sid => coldSummary(sid, c.id, cl.id));
+    const wait = sums.reduce((n, x) => n + x.wait, 0), done = sums.reduce((n, x) => n + x.done, 0);
+    if (wait || (all && done)) out.push({ c, l, wait, done });
+  }
+  return out;
+}
+const coldWaiting = (u = me()) => coldLessonList(u).reduce((n, x) => n + x.wait, 0);
 function lessonStats(lesson, sid, cid) {
   const ex = lesson.sections.flatMap(s => s.ex).filter(e => graded(e) && !e.hidden);
-  const done = ex.filter(e => answered(e, `${sid}|${cid}|${e.id}`)).length;
+  const done = isCold(cid, lesson.id) ? Math.min(coldSummary(sid, cid, lesson.id).done, ex.length)
+    : ex.filter(e => answered(e, `${sid}|${cid}|${e.id}`)).length;
   return { done, total: ex.length, pct: ex.length ? Math.floor(done / ex.length * 100) : 0, finished: Boolean(S.lessonCompletions?.[lessonCompletionKey(sid, cid, lesson.id)]) };
 }
 function sectionDone(sec, sid, cid) { const ex = sec.ex.filter(e => graded(e) && !e.hidden); return ex.length > 0 && ex.every(e => answered(e, `${sid}|${cid}|${e.id}`)); }
@@ -28,7 +46,7 @@ function pendingAnswers(u = me(), all = false) {
   const out = [];
   for (const c of myClasses(u)) for (const cl of c.lessons) {
     const l = lessonOf(cl.id);
-    if (!l) continue;
+    if (!l || isCold(c.id, cl.id)) continue;
     l.sections.forEach((section, si) => section.ex.forEach(ex => {
       const type = T[ex.type];
       if (!type?.auto && !type?.review) return;
@@ -72,7 +90,7 @@ function lessonView({ lesson, sec, ctx, base, editable = false, top = '', asideT
 /* ---------- teacher: cabinet ---------- */
 function viewTHome(q) {
   const u = me(), tab = q.tab || 'today', classes = myClasses(u), cids = classes.map(c => c.id);
-  const pend = pendingAnswers(u);
+  const pend = pendingAnswers(u), coldN = coldWaiting(u), pendN = pend.length + coldN;
   const students = [...new Set(classes.flatMap(c => c.students))].map(userById).filter(Boolean);
   const hour = new Date().getHours(); const hello = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
   let body = '';
@@ -80,19 +98,20 @@ function viewTHome(q) {
     body = `<div class="grid g4 mb"><a class="stat" href="#/t/classes"><div class="ibox">${I('cap')}</div><div><div class="k">Классы</div><div class="v">${classes.length}</div></div></a><a class="stat" href="#/t/students"><div class="ibox indigo">${I('users')}</div><div><div class="k">Ученики</div><div class="v">${students.length}</div></div></a><a class="stat" href="#/t/home?tab=answers"><div class="ibox rose">${I('msg')}</div><div><div class="k">Ждут комментария</div><div class="v">${pend.length}</div></div></a><a class="stat" href="#/t/materials"><div class="ibox accent">${I('book')}</div><div><div class="k">Материалы</div><div class="v">${S.materials.filter(m => m.ownerId === u.id).length}</div></div></a></div>
     <div class="grid teacher-overview">
       <div class="card teacher-class-card"><div class="card-head"><h2>Мои классы</h2><a class="btn sm ghost" href="#/t/classes">Все классы ${I('right', 's16')}</a></div>${classes.length ? classes.slice(0, 5).map(c => { const open = c.lessons.filter(x => x.open); let sum = 0, n = 0; open.forEach(x => c.students.forEach(sid => { sum += lessonStats(lessonOf(x.id), sid, c.id).pct; n++; })); const pct = n ? Math.round(sum / n) : 0; const na = pend.filter(p => p.c.id === c.id).length; return `<div class="list-row mobile-summary">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div><div class="meta">${c.students.length} ${plural(c.students.length, 'ученик', 'ученика', 'учеников')} · открыто ${open.length} из ${c.lessons.length} ${plural(c.lessons.length, 'урока', 'уроков', 'уроков')}</div></div><div class="mobile-meter"><div class="row gap-s">${na ? `<span class="badge warn">${I('msg')} ${na}</span>` : ''}<div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div></div><a class="btn sm mobile-action" href="#/t/class/${c.id}">Открыть</a></div>`; }).join('') : emptyBox('cap', 'Пока нет классов', 'Создайте класс и пригласите учеников по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новый класс</button>`)}</div>
-      <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pend.length ? `<span class="badge bad">${pend.length}</span>` : ''}</div>${pend.length ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(p.ex.title || T[p.ex.type].label)} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Здесь появятся ответы с ошибками и задания, которые нужно проверить вручную.</p>`}</div>
+      <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pendN ? `<span class="badge bad">${pendN}</span>` : ''}</div>${pendN ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(p.ex.title || T[p.ex.type].label)} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Здесь появятся ответы с ошибками и задания, которые нужно проверить вручную.</p>`}</div>
     </div>`;
   } else if (tab === 'answers') {
     const showAll = q.f === 'all'; const list = pendingAnswers(u, showAll);
-    body = `<div class="row wrap gap-s mb"><a class="chip ${!showAll ? 'on' : ''}" href="#/t/home?tab=answers">Ждут комментария · ${pend.length}</a><a class="chip ${showAll ? 'on' : ''}" href="#/t/home?tab=answers&f=all">Все ответы</a></div>
+    body = `<div class="row wrap gap-s mb"><a class="chip ${!showAll ? 'on' : ''}" href="#/t/home?tab=answers">Ждут комментария · ${pendN}</a><a class="chip ${showAll ? 'on' : ''}" href="#/t/home?tab=answers&f=all">Все ответы</a></div>
       <p class="small muted mb">Ошибки в заданиях с автопроверкой и ответы на ручную проверку появляются сразу. В «Все ответы» видны и верные ответы.</p>
-      <div class="card">${list.length ? list.map(p => { const st = userById(p.sid); return `<div class="list-row teacher-answer-row">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)} <span class="muted" style="font-weight:500">· ${esc(p.ex.title || T[p.ex.type].label)}</span></div><div class="meta">${esc(p.c.title)} · ${esc(p.l.title)} · ${ago(p.a.at)}</div></div><span class="badge">${I(T[p.ex.type].icon)} ${T[p.ex.type].label}</span>${T[p.ex.type].auto ? `<span class="badge ${p.a.ok ? 'ok' : 'bad'}">${p.a.items.filter(Boolean).length} из ${p.a.items.length} верно</span>` : ''}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">Открыть</a></div>`; }).join('') : emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', 'Ответы появятся, как только ученики их отправят.')}</div>`;
+      <div class="card">${list.length ? list.map(p => { const st = userById(p.sid); return `<div class="list-row teacher-answer-row">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)} <span class="muted" style="font-weight:500">· ${esc(p.ex.title || T[p.ex.type].label)}</span></div><div class="meta">${esc(p.c.title)} · ${esc(p.l.title)} · ${ago(p.a.at)}</div></div><span class="badge">${I(T[p.ex.type].icon)} ${T[p.ex.type].label}</span>${T[p.ex.type].auto ? `<span class="badge ${p.a.ok ? 'ok' : 'bad'}">${p.a.items.filter(Boolean).length} из ${p.a.items.length} верно</span>` : ''}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">Открыть</a></div>`; }).join('') : (coldN || showAll && coldLessonList(u, true).length ? '' : emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', 'Ответы появятся, как только ученики их отправят.'))}</div>
+      ${coldLessonList(u, showAll).length ? `<div class="card mt"><div class="card-head"><h3>Давние уроки</h3></div><p class="small muted mb">В этих уроках больше 30 дней ничего не происходило. Ответы загрузятся, когда вы откроете урок.</p>${coldLessonList(u, showAll).map(x => `<div class="list-row"><div class="grow"><div class="b">${esc(x.l.title)}</div><div class="meta">${esc(x.c.title)} · ${x.done} ${plural(x.done, 'ответ', 'ответа', 'ответов')}</div></div>${x.wait ? `<span class="badge warn">${x.wait} ждут комментария</span>` : ''}<a class="btn sm mobile-action ${x.wait ? 'primary' : ''}" href="#/t/view/${x.c.id}/${x.l.id}">Открыть</a></div>`).join('')}</div>` : ''}`;
   } else {
     const rows = students.map(st => { const cs = classes.filter(c => c.students.includes(st.id)); let done = 0, total = 0; cs.forEach(c => c.lessons.filter(x => x.open).forEach(x => { const s = lessonStats(lessonOf(x.id), st.id, c.id); done += s.done; total += s.total; })); const act = Object.keys(S.activity[st.id] || {}).sort().pop(); return { st, done, total, pct: total ? Math.round(done / total * 100) : 0, act }; });
     body = students.length ? `<div class="card" style="padding:8px 8px 0;overflow:auto"><table class="t"><thead><tr><th>Ученик</th><th style="width:34%">Прогресс по открытым урокам</th><th>Слов</th><th>Серия</th><th>Активность</th></tr></thead><tbody>${rows.map(r => `<tr><td><div class="row">${avatar(r.st, 'sm')}<span class="b">${esc(r.st.name)}</span></div></td><td><div class="row"><div class="bar grow"><i style="width:${r.pct}%"></i></div><span class="small b">${r.pct}%</span></div><div class="xs muted">${r.done} из ${r.total} заданий</div></td><td>${(S.words[r.st.id] || []).length}</td><td><span class="row gap-s">${I('flame', 's16')} ${streak(r.st.id)}</span></td><td class="small muted">${r.act ? fmtDate(r.act) : 'нет активности'}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('users', 'Пока нет учеников', 'Пригласите учеников в класс — их прогресс появится здесь.');
   }
   return `${pageHead(`${hello}, ${esc(u.name.split(' ')[0])}`, 'Классы, ученики и новые ответы — на одной странице.', `<button class="btn" data-act="class-new">${I('plus', 's16')} Новый класс</button><a class="btn primary" href="#/t/materials">${I('book', 's16')} Материалы</a>`)}
-    <div class="tabs teacher-tabs" role="tablist">${[['today', 'dash', 'Сегодня'], ['answers', 'msg', 'Ответы учеников'], ['progress', 'target', 'Прогресс']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/home?tab=${k}" role="tab">${I(ic, 's16')} ${l}${k === 'answers' && pend.length ? ` <span class="badge bad">${pend.length}</span>` : ''}</a>`).join('')}</div>${body}`;
+    <div class="tabs teacher-tabs" role="tablist">${[['today', 'dash', 'Сегодня'], ['answers', 'msg', 'Ответы учеников'], ['progress', 'target', 'Прогресс']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/home?tab=${k}" role="tab">${I(ic, 's16')} ${l}${k === 'answers' && pendN ? ` <span class="badge bad">${pendN}</span>` : ''}</a>`).join('')}</div>${body}`;
 }
 
 /* ---------- teacher: classes ---------- */
@@ -132,7 +151,8 @@ function viewClass(cid, q) {
     ${c.lessons.length ? c.lessons.map((cl, i) => {
       const l = lessonOf(cl.id); if (!l) return '';
       const st = c.students.map(sid => lessonStats(l, sid, cid)); const avg = st.length ? Math.round(st.reduce((a, b) => a + b.pct, 0) / st.length) : 0;
-      const newAns = pendingAnswers().filter(p => p.c.id === cid && p.l.id === cl.id).length;
+      const newAns = isCold(cid, cl.id) ? c.students.reduce((n, sid) => n + coldSummary(sid, cid, cl.id).wait, 0)
+        : pendingAnswers().filter(p => p.c.id === cid && p.l.id === cl.id).length;
       return `<div class="lesson-row"><span class="num ${cl.passed ? 'ok' : ''}">${cl.passed ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b">${esc(l.title)}</div><div class="row wrap gap-s mt-s">${cl.open ? `<span class="badge ok">${I('eye')} Открыт</span>` : `<span class="badge">${I('lock')} Закрыт</span>`}${cl.open && c.students.length ? `<span class="badge brand">Выполнено ${avg}%</span>` : ''}${newAns ? `<span class="badge warn">${I('msg')} ${newAns} ${plural(newAns, 'новый ответ', 'новых ответа', 'новых ответов')}</span>` : ''}${cl.passed ? `<span class="badge ok">${I('check')} Пройден</span>` : ''}</div></div>
         ${sw(cl.open, 'cl-open', `data-c="${cid}" data-l="${cl.id}" title="Открыт ученикам"`, 'Открыт ученикам')}
         <a class="btn sm" href="#/t/view/${cid}/${cl.id}">${I('eye', 's16')} Ответы</a>
@@ -404,6 +424,10 @@ function moveExModal(l, ex) {
 /* ---------- teacher: lesson in class — answers per student, comments ---------- */
 function viewTClassLesson(cid, lid, q) {
   const c = cls_(cid), l = lessonOf(lid); if (!c || !l) return emptyBox('inbox', 'Не найдено', '');
+  if (isCold(cid, lid)) {
+    Cloud.loadLesson(cid, lid).then(() => render(), error => toast(cloudError(error), 'err'));
+    return `${crumbs([['Классы', '#/t/classes'], [c.title, '#/t/class/' + cid], [l.title]])}${emptyBox('clock', 'Загружаем ответы…', 'В этом уроке давно не было активности, поэтому ответы загружаются отдельно.')}`;
+  }
   const sid = q.as || ''; const st = sid ? userById(sid) : null;
   const picker = `<div class="toc"><div class="toc-head">${I('users', 's16')} Чьи ответы смотреть</div><a class="toc-item ${!sid ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}"><span class="n">${I('eye', 's16')}</span><span class="grow">Урок с ответами</span></a>${c.students.map(x => { const u = userById(x); const s = lessonStats(l, x, cid); const pend = pendingAnswers().filter(p => p.sid === x && p.l.id === lid && p.c.id === cid).length; return `<a class="toc-item ${sid === x ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}&as=${x}">${avatar(u, 'sm')}<span class="grow">${esc(u.name)}<span class="xs muted" style="display:block;font-weight:500">${s.pct}% выполнено</span></span>${pend ? `<span class="badge warn" title="Ждут комментария">${pend}</span>` : ''}</a>`; }).join('') || '<p class="small muted" style="padding:6px 10px">В классе нет учеников</p>'}</div>`;
   const stats = st ? lessonStats(l, sid, cid) : null;

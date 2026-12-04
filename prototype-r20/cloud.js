@@ -171,7 +171,14 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_template']);
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_template', 'prototype_lesson_answers']);
+  // Answers of cold lessons the teacher has opened ("cid|lid" -> { answers, comments }), kept across refreshes.
+  const coldLoaded = new Map(), coldLoading = new Map();
+  function mergeCold(state, key, data) {
+    for (const [k, v] of Object.entries(data.answers || {})) if (!(k in state.answers)) state.answers[k] = v;
+    for (const [k, v] of Object.entries(data.comments || {})) if (!(k in state.comments)) state.comments[k] = v;
+    state.coldLessons = (state.coldLessons || []).filter(x => x !== key);
+  }
   const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('level-line-sync') : null;
   const rpc = async (method, args) => {
     const data = value(await client.rpc(method, args));
@@ -203,6 +210,9 @@ async function openCloud() {
     savedWorkspace = state.teacher ? JSON.stringify(cloudWorkspace(next)) : '';
     savedPersonal = JSON.stringify(personal(next, actor));
     delete next.personal;
+    for (const [key, data] of coldLoaded) {
+      if ((next.coldLessons || []).includes(key)) mergeCold(next, key, data); else coldLoaded.delete(key);
+    }
     if (JSON.stringify(S) !== JSON.stringify(next)) S = next;
   }
 
@@ -212,7 +222,7 @@ async function openCloud() {
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; conflict = false; S = cloudBlank();
-    sessionEnded = true; seenMark = null;
+    sessionEnded = true; seenMark = null; coldLoaded.clear();
     savedWorkspace = savedPersonal = '';
   }
 
@@ -379,6 +389,13 @@ async function openCloud() {
       value(await client.auth.verifyOtp({ email, token, type: 'recovery' }));
     },
     async password(next, current) { value(await client.auth.updateUser({ password: next, ...(current ? { current_password: current } : {}) })); },
+    loadLesson(cid, lid) {
+      const key = `${cid}|${lid}`;
+      if (!coldLoading.has(key)) coldLoading.set(key, rpc('prototype_lesson_answers', { p_class: cid, p_lesson: lid })
+        .then(data => { coldLoaded.set(key, data); mergeCold(S, key, data); })
+        .finally(() => coldLoading.delete(key)));
+      return coldLoading.get(key);
+    },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
     async template(id) { return rpc('prototype_template', { p_id: id }); },
     async enroll(group, email = null, student = null, remove = false) {
