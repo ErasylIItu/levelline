@@ -38,10 +38,11 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const stats = {};
 let inFlight = 0, peakInFlight = 0;
 const perSecond = new Map();
-function record(op, ms, bytes, error) {
+function record(op, ms, bytes, error, countRequest = true) {
   const s = stats[op] ||= { lat: [], errors: {}, bytes: 0 };
   s.lat.push(ms); s.bytes += bytes;
   if (error) s.errors[error] = (s.errors[error] || 0) + 1;
+  if (!countRequest) return;
   const sec = Math.floor(Date.now() / 1000); perSecond.set(sec, (perSecond.get(sec) || 0) + 1);
 }
 async function call(op, path, { key = PUBLISHABLE, token, body } = {}) {
@@ -94,10 +95,23 @@ let cleaning = false;
 process.on('SIGINT', async () => { if (cleaning) return; cleaning = true; await cleanup(); process.exit(130); });
 
 /* ---------- one virtual person ---------- */
+// Same as the site: on "too many requests" (429) wait a few random seconds and try again.
+// Busy answers are recorded as `sign_in_busy`, so `sign_in` shows the final outcome only.
+let signInRetries = 0;
 async function signIn(user) {
-  const r = await call('sign_in', '/auth/v1/token?grant_type=password', { body: { email: user.email, password } });
-  user.token = r.json?.access_token;
-  return r.ok;
+  const t0 = performance.now();
+  for (let attempt = 0; ; attempt++) {
+    const r = await call('sign_in_try', '/auth/v1/token?grant_type=password', { body: { email: user.email, password } });
+    const busy = !r.ok && /^429/.test(r.error || '');
+    if (!busy || attempt >= 6) {
+      // Time until the person is in, waits included.
+      record('sign_in', performance.now() - t0, 0, r.ok ? null : r.error?.split(' ').slice(0, 2).join(' '), false);
+      user.token = r.json?.access_token;
+      return r.ok;
+    }
+    signInRetries++;
+    await new Promise(res => setTimeout(res, 3000 + attempt * 2000 + Math.random() * 5000));
+  }
 }
 async function boot(user) {
   const v = await rpc(user, 'prototype_version');
@@ -144,7 +158,7 @@ try {
   console.log(`All ${STUDENTS} students sign in at the same moment…`);
   const tSign = performance.now();
   const signed = await Promise.all([teacher, ...users].map(signIn));
-  console.log(`  signed in: ${signed.filter(Boolean).length}/${signed.length} in ${((performance.now() - tSign) / 1000).toFixed(1)} s`);
+  console.log(`  signed in: ${signed.filter(Boolean).length}/${signed.length} in ${((performance.now() - tSign) / 1000).toFixed(1)} s, busy retries: ${signInRetries}`);
   const active = [teacher, ...users].filter(u => u.token);
 
   console.log('Everyone opens the lesson…');

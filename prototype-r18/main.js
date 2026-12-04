@@ -133,9 +133,10 @@ function cloudAuthAfter() {
       finally { button.disabled = false; }
     };
   };
-  bind('#lf', '#lf-err', async data => {
+  bind('#lf', '#lf-err', async (data, status) => {
     const selectedRole = AUI.loginRole;
-    await Cloud.signIn(data.get('email').trim(), data.get('pass'));
+    await Cloud.signIn(data.get('email').trim(), data.get('pass'),
+      done => { status.textContent = done ? '' : 'Много учеников входят одновременно, подождите…'; });
     const actual = me()?.role;
     if (selectedRole && actual && actual !== selectedRole) {
       await Cloud.signOut();

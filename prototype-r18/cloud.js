@@ -315,8 +315,18 @@ async function openCloud() {
         if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY'].includes(event)) setTimeout(() => handler(event), 0);
       });
     },
-    async signIn(email, password) {
-      value(await client.auth.signInWithPassword({ email, password }));
+    // When a whole class signs in at once the server may answer "too many requests" (429).
+    // Wait a few random seconds and try again, so students spread out instead of failing.
+    async signIn(email, password, onWait) {
+      for (let attempt = 0; ; attempt++) {
+        const { error } = await client.auth.signInWithPassword({ email, password });
+        if (!error) break;
+        const busy = error.status === 429 || error.code === 'over_request_rate_limit';
+        if (!busy || attempt >= 6) value({ error });
+        onWait?.();
+        await new Promise(r => setTimeout(r, 3000 + attempt * 2000 + Math.random() * 5000));
+      }
+      onWait?.(true);
       await refresh();
     },
     async signUp(name, email, password, requestedRole = 'student') {
