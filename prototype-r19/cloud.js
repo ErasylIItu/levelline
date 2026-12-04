@@ -169,7 +169,15 @@ async function openCloud() {
   const { createClient } = await loadSupabase();
   const client = createClient('https://izquloyftswhpxkkdvoa.supabase.co', 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D');
   const value = ({ data, error }) => { if (error) throw error; return data; };
-  const rpc = async (method, args) => value(await client.rpc(method, args));
+  // The server does not report this session's own changes back to it (the page already shows them).
+  // Other tabs in this browser share the session, so tell them directly after every change.
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_template']);
+  const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('level-line-sync') : null;
+  const rpc = async (method, args) => {
+    const data = value(await client.rpc(method, args));
+    if (!READS.has(method)) tabs?.postMessage('changed');
+    return data;
+  };
   const redirect = new URL(location.pathname, location.origin).href;
   let actor = null, requestedRole = null, revision = 0, savedWorkspace = '', savedPersonal = '', saving = Promise.resolve();
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
@@ -211,6 +219,7 @@ async function openCloud() {
   /* Background sync asks the server a tiny question first: has anything I can see changed?
      The full state is downloaded only when the answer is yes, and at least every 5 minutes. */
   let seenMark = null, lastFull = 0;
+  if (tabs) tabs.onmessage = () => { seenMark = null; };
   async function changed() {
     if (!actor || seenMark == null || Date.now() - lastFull > 300000) return true;
     try { return (await rpc('prototype_version')) !== seenMark; }
