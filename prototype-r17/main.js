@@ -453,6 +453,7 @@ window.addEventListener('beforeunload', e => {
         if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.activeElement?.matches('input,textarea,select')) return;
         const before = JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions]);
         try {
+          if (!(await Cloud.changed())) return;
           await Cloud.refresh();
           if (before !== JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions])) render();
         } catch (error) { toast(cloudError(error), 'err'); }

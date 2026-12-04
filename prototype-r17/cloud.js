@@ -204,8 +204,17 @@ async function openCloud() {
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; conflict = false; S = cloudBlank();
-    sessionEnded = true;
+    sessionEnded = true; seenMark = null;
     savedWorkspace = savedPersonal = '';
+  }
+
+  /* Background sync asks the server a tiny question first: has anything I can see changed?
+     The full state is downloaded only when the answer is yes, and at least every 5 minutes. */
+  let seenMark = null, lastFull = 0;
+  async function changed() {
+    if (!actor || seenMark == null || Date.now() - lastFull > 300000) return true;
+    try { return (await rpc('prototype_version')) !== seenMark; }
+    catch { return true; }
   }
 
   async function refresh() {
@@ -215,7 +224,10 @@ async function openCloud() {
       let session = null;
       try { session = value(await client.auth.getSession()).session; }
       catch (error) { if (deadSession(error)) { await dropSession(); return; } throw error; }
-      if (!session) { actor = null; requestedRole = null; S = cloudBlank(); return; }
+      if (!session) { actor = null; requestedRole = null; S = cloudBlank(); seenMark = null; return; }
+      // Read the change mark first: a change that lands while the state loads moves it again.
+      let mark = null;
+      try { mark = await rpc('prototype_version'); } catch {}
       let state;
       try { state = await rpc('prototype_state'); }
       catch (error) {
@@ -229,6 +241,7 @@ async function openCloud() {
       if (actor && (queued || conflict)) return;
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
+      seenMark = mark; lastFull = Date.now();
     })();
     refreshInFlight = pending;
     try { await pending; } finally { refreshInFlight = null; }
@@ -291,6 +304,7 @@ async function openCloud() {
       mediaCache.set(ref, { url: signedUrl, until: Date.now() + 50 * 60000 });
       return signedUrl;
     },
+    changed,
     takeSessionEnded() { const ended = sessionEnded; sessionEnded = false; return ended; },
     requestedRole: () => requestedRole,
     refresh, persist,
