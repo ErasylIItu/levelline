@@ -361,6 +361,7 @@ const MAINACT = {
   'menu': () => { document.body.classList.toggle(compactMenu.matches ? 'menu-open' : 'menu-collapsed'); syncSidebar(); },
   'recover-other': () => { recoveryEmail = ''; location.hash = '#/recover'; render(); },
   'logout': async () => {
+    draftsForget(me()?.id);
     if (!LL_CLOUD) { logout(); return; }
     try { cloudRecovery = false; recoveryEmail = ''; AUI.loginRole = 'student'; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
     catch (error) { toast(cloudError(error), 'err'); }
@@ -393,7 +394,7 @@ document.addEventListener('click', e => {
     if (el.tagName === 'A' && act !== 'modal-close') e.preventDefault();
     if (el.tagName === 'BUTTON' && el.type !== 'submit') e.preventDefault();
     if (el.tagName === 'INPUT') { /* checkboxes keep default */ }
-    table[act](el, e); return;
+    table[act](el, e); if (act !== 'logout') draftsSave(); return;
   }
 });
 document.addEventListener('keydown', e => {

@@ -362,8 +362,43 @@ const TEMPLATE_GROUPS = [
 
 /* ---------- player ---------- */
 function draftFor(ex, k, A) {
-  if (!DR[k]) DR[k] = A?.v ? JSON.parse(JSON.stringify(A.v)) : (T[ex.type].init ? T[ex.type].init(ex) : {});
+  if (!DR[k]) DR[k] = A?.v ? JSON.parse(JSON.stringify(A.v)) : (!A && storedDrafts()[k]) || (T[ex.type].init ? T[ex.type].init(ex) : {});
   return DR[k];
+}
+/* Unsent answers survive a reload: the phone may unload a hidden tab, a student may close it by mistake.
+   Kept only in this browser (never sent to the server), per student, until the answer is sent. */
+const DRAFTS_KEY = id => 'levelline:drafts:' + id;
+let draftsCache = { id: null, map: {} }, draftsTimer = 0;
+function storedDrafts() {
+  const id = me()?.id;
+  if (!id) return {};
+  if (draftsCache.id !== id) {
+    let map = {};
+    try { map = JSON.parse(localStorage.getItem(DRAFTS_KEY(id)) || '{}') || {}; } catch {}
+    draftsCache = { id, map };
+  }
+  return draftsCache.map;
+}
+const draftHasContent = v => v == null ? false : typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' || typeof v === 'boolean' ? true
+  : Array.isArray(v) ? v.some(draftHasContent) : typeof v === 'object' ? Object.values(v).some(draftHasContent) : false;
+function draftsSave(now) {
+  clearTimeout(draftsTimer);
+  const run = () => {
+    const id = me()?.id;
+    if (!id) return;
+    const map = storedDrafts();
+    for (const [k, v] of Object.entries(DR)) if (k.startsWith(id + '|')) map[k] = v;
+    for (const k of Object.keys(map)) if (S?.answers?.[k] || !draftHasContent(map[k])) delete map[k];
+    try { Object.keys(map).length ? localStorage.setItem(DRAFTS_KEY(id), JSON.stringify(map)) : localStorage.removeItem(DRAFTS_KEY(id)); } catch {}
+  };
+  if (now) run(); else draftsTimer = setTimeout(run, 400);
+}
+function draftsForget(id) {
+  if (!id) return;
+  clearTimeout(draftsTimer);
+  Object.keys(DR).forEach(k => k.startsWith(id + '|') && delete DR[k]);
+  try { localStorage.removeItem(DRAFTS_KEY(id)); } catch {}
+  if (draftsCache.id === id) draftsCache = { id: null, map: {} };
 }
 function exState(ex, ctx) {
   const t = T[ex.type], k = exKey(ex, ctx), A = getA(k, ctx);
@@ -483,7 +518,7 @@ async function recStart(k) {
       if (LL_CLOUD) {
         REC.saving = k; REC.k = null; refreshEx(k);
         Cloud.upload('answers', blob, extOf(blob, 'webm'))
-          .then(ref => { DR[k] = { ...(DR[k] || {}), audio: ref }; })
+          .then(ref => { DR[k] = { ...(DR[k] || {}), audio: ref }; draftsSave(); })
           .catch(error => toast('Не удалось сохранить запись: ' + cloudError(error), 'err'))
           .finally(() => { REC.saving = null; refreshEx(k); });
         return;
@@ -495,6 +530,13 @@ async function recStart(k) {
   } catch (e) { toast('Нет доступа к микрофону — разрешите его в браузере', 'err'); }
 }
 function recStop() { try { REC.mr?.state === 'recording' && REC.mr.stop(); } catch (e) { } }
+/* A phone cuts the microphone off when the site goes to the background: stop and keep what was recorded. */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  if (REC.mr?.state === 'recording') { recStop(); toast('Запись остановлена и сохранена'); }
+  draftsSave(true);
+});
+window.addEventListener('pagehide', () => draftsSave(true));
 function readImage(file, maxSide = 1100) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -708,6 +750,8 @@ function exInput(e) {
   const k = el.closest('.ex')?.dataset.k; if (!k || !DR[k]) return;
   if (el.dataset.gi != null) (DR[k].g ||= {})[el.dataset.gi] = el.value;
   else if (el.dataset.essay != null) { DR[k].text = el.value; const wc = el.parentElement.querySelector('[data-wc]'); if (wc) wc.textContent = el.value.trim().split(/\s+/).filter(Boolean).length + ' слов'; }
+  else return;
+  draftsSave();
 }
 async function exFile(e) {
   const el = e.target; if (el.dataset.photo == null) return false;
@@ -717,7 +761,7 @@ async function exFile(e) {
     const data = await readImage(f, 1600);
     if (LL_CLOUD) { toast('Загружаем фото…'); DR[k].img = await Cloud.upload('answers', await dataUrlBlob(data), 'jpg'); }
     else DR[k].img = data;
-    refreshEx(k);
+    refreshEx(k); draftsSave();
   } catch (err) { toast(err?.code || err?.message ? 'Не удалось загрузить фото: ' + cloudError(err) : 'Не удалось прочитать картинку', 'err'); }
   el.value = '';
   return true;

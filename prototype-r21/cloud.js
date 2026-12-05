@@ -254,7 +254,8 @@ async function openCloud() {
         // check with the server and, if so, forget the session instead of hanging.
         if (!deadSession(error)) throw error;
         const { data, error: userError } = await client.auth.getUser();
-        if (userError || !data?.user || !data.user.email_confirmed_at) { await dropSession(); return; }
+        // A lost connection (phone waking up, weak signal) is not a dead session: keep the login, try again later.
+        if (userError ? deadSession(userError) : !data?.user || !data.user.email_confirmed_at) { await dropSession(); return; }
         throw error;
       }
       if (actor && (queued || conflict)) return;
