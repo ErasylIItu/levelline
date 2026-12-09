@@ -596,6 +596,10 @@ input:checked+.color-dot,.color-dot.on{box-shadow:0 0 0 2px var(--ink)}
   .lesson-aside .toc[aria-label] .toc-head{cursor:pointer}
   .lesson-aside .toc[aria-label] .toc-head::after{content:"Все секции";margin-left:auto;font-size:12px;font-weight:600;color:var(--brand-ink)}
   .lesson-aside .toc[aria-label].open .toc-head::after{content:"Свернуть"}
+  html[lang=kk] .lesson-aside .toc[aria-label] .toc-head::after{content:"Барлық бөлім"}
+  html[lang=kk] .lesson-aside .toc[aria-label].open .toc-head::after{content:"Жию"}
+  html[lang=en] .lesson-aside .toc[aria-label] .toc-head::after{content:"All sections"}
+  html[lang=en] .lesson-aside .toc[aria-label].open .toc-head::after{content:"Collapse"}
 }
 .player{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface-2);border:1px solid var(--line);flex-wrap:wrap}
 .au-seek{flex:1;min-width:120px;accent-color:var(--brand);height:4px;cursor:pointer}
@@ -1284,3 +1288,12 @@ html.winter .auth-login .role-pick button + button::before{left:auto;right:10px;
 html.winter .auth-login .auth-go::before{left:auto;right:12%;width:36%;top:-14px;height:24px}
 html.winter .auth-form::after{content:"";position:absolute;left:-10px;right:-10px;bottom:22px;height:40px;z-index:0;pointer-events:none;background:url(media/ui/winter/cap-wide.svg) 0 0/100% 100% no-repeat}
 @media (max-width:880px){html.winter .auth-form::before{content:"";position:absolute;left:-4px;right:-4px;top:-22px;height:36px;pointer-events:none;background:url(media/ui/winter/cap-wide.svg) 0 0/100% 100% no-repeat;filter:drop-shadow(0 3px 4px rgba(60,40,120,.12))}}
+
+/* language switch (sign-in page and Profile) */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.lang-switch{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.lang-switch button{min-width:48px;height:32px;padding:0 10px;border:0;border-radius:9px;background:none;color:var(--muted);font:700 12px/1 "Manrope",system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}
+.lang-switch button:hover{color:var(--brand-ink)}
+.lang-switch button.on{background:#fff;color:var(--brand-ink);box-shadow:0 1px 3px rgba(40,20,90,.12)}
+.auth-lang{position:absolute;top:22px;right:24px;z-index:3}
+@media (max-width:880px){.auth-lang{top:18px;right:16px}}

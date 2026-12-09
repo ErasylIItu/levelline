@@ -199,7 +199,7 @@ function viewClass(cid, q) {
     <div class="tabs" role="tablist">${[['overview', 'book', 'Уроки'], ['path', 'sortList', 'Путь'], ['students', 'users', 'Ученики'], ['settings', 'gear', 'Настройки']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/class/${cid}?tab=${k}" role="tab">${I(ic, 's16')} ${l}</a>`).join('')}</div>`;
   let body = '';
   if (tab === 'overview') {
-    body = `${!c.students.length ? `<div class="panel tint row mb"><div class="ibox" style="background:var(--surface)">${I('user')}</div><div class="grow"><div class="b">В классе пока нет учеников</div><div class="small muted">Добавьте ученика по email — он увидит открытые уроки у себя на главнуюе.</div></div><a class="btn primary" href="#/t/class/${cid}?tab=students">Добавить ученика</a></div>` : ''}
+    body = `${!c.students.length ? `<div class="panel tint row mb"><div class="ibox" style="background:var(--surface)">${I('user')}</div><div class="grow"><div class="b">В классе пока нет учеников</div><div class="small muted">Добавьте ученика по email — он увидит открытые уроки у себя на главной.</div></div><a class="btn primary" href="#/t/class/${cid}?tab=students">Добавить ученика</a></div>` : ''}
     <div class="card"><div class="card-head"><h2>Уроки класса</h2><button class="btn sm" data-act="class-add-lessons" data-c="${cid}">${I('plus', 's16')} Добавить уроки</button></div>
     ${c.lessons.length ? c.lessons.map((cl, i) => {
       const l = lessonOf(cl.id); if (!l) return '';

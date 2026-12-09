@@ -23,12 +23,12 @@ const ymd = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.g
 const today = () => ymd(new Date());
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const weekStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-const fmtDate = d => new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-const fmtTime = d => new Date(d).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const fmtDate = d => new Date(d).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' });
+const fmtTime = d => new Date(d).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 const fmtDT = d => fmtDate(d) + ', ' + fmtTime(d);
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад'; const h = Math.round(m / 60); if (h < 24) return h + ' ч назад'; return fmtDate(t); };
 const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const n1 = n % 10; if (n > 10 && n < 20) return c; if (n1 > 1 && n1 < 5) return b; if (n1 === 1) return a; return c; };
+const plural = (n, a, b, c) => { const t = LANG === 'ru' ? null : trPlural(n, a); if (t != null) return t; n = Math.abs(n) % 100; const n1 = n % 10; if (n > 10 && n < 20) return c; if (n1 > 1 && n1 < 5) return b; if (n1 === 1) return a; return c; };
 const COLORS = ['#0f766e', '#4f46e5', '#c2410c', '#15803d', '#be123c', '#1d4ed8', '#a16207', '#0e7490'];
 const colorFor = s => COLORS[hashStr(s) % COLORS.length];
 const softFor = s => ['#e7f6f3', '#eef0ff', '#fdeee4', '#e7f5ec', '#fdecef', '#e8effd', '#fbf3df', '#e3f5f8'][hashStr(s) % 8];

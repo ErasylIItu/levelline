@@ -191,15 +191,16 @@ function viewSLesson(cid, lid, q) {
 /* ---------- settings (both roles) ---------- */
 function viewSettings() {
   const u = me();
-  return `${pageHead('Профиль', 'Имя, вход и цель на день.')}
+  return `${pageHead('Профиль', 'Имя, язык, вход и цель на день.')}
     <div style="max-width:680px">
     <form id="pf" class="card"><div class="card-head"><h2>Профиль</h2></div><div class="row mb">${avatar(u, 'lg')}<div><div class="b">${esc(u.name)}</div><div class="small muted">${u.role === 'teacher' ? 'Преподаватель' : 'Ученик'} · ${esc(u.email)}</div></div></div>
       <div class="field"><label class="label" for="pf-n">Имя</label><input class="input" id="pf-n" name="name" value="${esc(u.name)}"></div>
       <div class="field"><label class="label" for="pf-e">Электронная почта</label><input class="input" id="pf-e" value="${esc(u.email)}" disabled></div>
       <div class="field"><span class="label">Цвет аватара</span><div class="row wrap gap-s">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${u.color === c ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${c};display:block"></span></label>`).join('')}</div></div>
       <button class="btn primary">Сохранить профиль</button></form>
+    <div class="card"><div class="card-head"><h2>Язык</h2></div><p class="small muted mb">Язык меню, кнопок и подсказок. Уроки остаются такими, как их составил учитель.</p>${langSwitch()}</div>
     <form id="pwf" class="card"><div class="card-head"><h2>Пароль</h2></div><div class="grid g2"><div class="field"><label class="label" for="pw-o">Текущий пароль</label><input class="input" id="pw-o" type="password" name="old" autocomplete="current-password"></div><div class="field"><label class="label" for="pw-n">Новый пароль</label><input class="input" id="pw-n" type="password" name="nw" minlength="6" autocomplete="new-password"><div class="hint">Минимум 6 символов</div></div></div><button class="btn">Изменить пароль</button></form>
-    ${u.role === 'student' ? `<div class="card"><div class="card-head"><h2>Цель на день</h2></div><p class="small muted mb">Сколько заданий в день делать. Прогресс виден на главнуюе, в карточке «План на день».</p><div class="seg" role="radiogroup" aria-label="Цель на день">${DAY_GOALS.map(n => `<button class="${dayGoal(u) === n ? 'on' : ''}" data-act="s-goal" data-v="${n}" role="radio" aria-checked="${dayGoal(u) === n}" aria-label="${n} ${plural(n, 'задание', 'задания', 'заданий')} в день">${n}</button>`).join('')}</div></div>` : ''}
+    ${u.role === 'student' ? `<div class="card"><div class="card-head"><h2>Цель на день</h2></div><p class="small muted mb">Сколько заданий в день делать. Прогресс виден на главной, в карточке «План на день».</p><div class="seg" role="radiogroup" aria-label="Цель на день">${DAY_GOALS.map(n => `<button class="${dayGoal(u) === n ? 'on' : ''}" data-act="s-goal" data-v="${n}" role="radio" aria-checked="${dayGoal(u) === n}" aria-label="${n} ${plural(n, 'задание', 'задания', 'заданий')} в день">${n}</button>`).join('')}</div></div>` : ''}
     <div class="card"><div class="card-head"><h2>Данные в браузере</h2></div><p class="small muted">Все данные хранятся только в этом браузере. Если что-то пошло не так, можно вернуть демо-данные.</p><div class="row wrap mt"><button class="btn sm" data-act="reset-data">${I('refresh', 's16')} Сбросить демо-данные</button><button class="btn sm ghost" data-act="logout">${I('logout', 's16')} Выйти из аккаунта</button></div></div>
     </div>`;
 }
