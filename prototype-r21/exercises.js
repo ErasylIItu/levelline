@@ -362,7 +362,7 @@ T.video = {
 T.voice = {
   label: 'Запись голоса', icon: 'mic', review: true,
   def: () => ({ prompt: 'Расскажите о себе за 30 секунд.', limit: 30 }),
-  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><div class="rec">${st.d.audio ? `<audio controls ${mediaSrc(st.d.audio)} style="flex:1;min-width:0"></audio>` : REC.saving === st.k ? `<span class="spinner" aria-hidden="true"></span><span class="grow small muted">Сохраняем запись…</span>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="grow b">Идёт запись · <span id="rec-t">0</span> / ${ex.data.limit} с</span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
+  render: (ex, st) => `<p class="mb">${txt(ex.data.prompt)}</p><div class="rec">${st.d.audio ? `<audio controls ${mediaSrc(st.d.audio)} style="flex:1;min-width:0"></audio>` : REC.saving === st.k ? `<span class="spinner" aria-hidden="true"></span><span class="grow small muted">Сохраняем запись…</span>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="rec-live grow"><span class="rec-wave" id="rec-wave" aria-hidden="true">${'<i></i>'.repeat(REC_BARS)}</span><span class="small b rec-time"><span id="rec-t">${REC.t}</span> / ${ex.data.limit} с</span></span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
     ${st.inter ? (REC.k === st.k ? `<button class="btn danger sm" data-act="rec-stop">Остановить</button>` : `<button class="btn primary sm" data-act="rec-start">${I('mic', 's16')} ${st.d.audio ? 'Перезаписать' : 'Записать'}</button>`) : ''}</div>`,
   editor: ex => `<label class="label">Что ученик должен сказать</label><textarea class="input" name="prompt" rows="4">${esc(ex.data.prompt)}</textarea><div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>`,
   read: f => ({ prompt: f.prompt.value, limit: +f.limit.value }),
@@ -879,17 +879,39 @@ function afterAnswer(ctx) {
 }
 
 /* ---------- voice recording ---------- */
-const REC = { k: null, mr: null, timer: null, t: 0, saving: null };
+const REC = { k: null, mr: null, timer: null, t: 0, saving: null, audio: null, raf: 0, levels: [] };
+const REC_BARS = 32;
+/* While recording, the bars follow the voice: loud sound makes tall bars, silence leaves them low. */
+function recWaveStart(stream) {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  try {
+    const ac = new AC(), an = ac.createAnalyser(); an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an); ac.resume?.();
+    const buf = new Uint8Array(an.fftSize); let last = 0;
+    REC.audio = ac; REC.levels = Array(REC_BARS).fill(0);
+    const step = now => {
+      REC.raf = requestAnimationFrame(step);
+      if (now - last < 70) return; last = now;
+      an.getByteTimeDomainData(buf);
+      let peak = 0; for (const x of buf) peak = Math.max(peak, Math.abs(x - 128));
+      REC.levels.push(Math.min(1, Math.pow(peak / 100, .7))); REC.levels.shift();
+      const bars = document.querySelectorAll('#rec-wave i');
+      bars.forEach((b, i) => { b.style.transform = `scaleY(${Math.max(.12, REC.levels[i] || 0)})`; });
+    };
+    REC.raf = requestAnimationFrame(step);
+  } catch (e) { }
+}
+function recWaveStop() { cancelAnimationFrame(REC.raf); REC.raf = 0; try { REC.audio?.close(); } catch (e) { } REC.audio = null; }
 async function recStart(k) {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast('Запись недоступна в этом браузере', 'err'); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = []; const mr = new MediaRecorder(stream);
-    REC.k = k; REC.mr = mr; REC.t = 0; refreshEx(k);
+    REC.k = k; REC.mr = mr; REC.t = 0; refreshEx(k); recWaveStart(stream);
     const limit = REG[k].ex.data.limit || 30;
     mr.ondataavailable = e => chunks.push(e.data);
     mr.onstop = () => {
-      stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer);
+      recWaveStop(); stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer);
       const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
       if (!blob.size) { REC.k = null; refreshEx(k); toast('Запись пустая — попробуйте ещё раз', 'err'); return; }
       if (LL_CLOUD) {

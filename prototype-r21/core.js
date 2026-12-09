@@ -205,10 +205,15 @@ function notify(userId, text, link = '') {
 
 /* ---------- UI: modal, toast, menu ---------- */
 function toast(msg, kind = '', action = null) {
-  const t = document.createElement('div'); t.className = 'toast ' + kind; t.setAttribute('role', 'status');
+  // Quick taps repeat the same message: keep one copy on screen and restart its timer instead of stacking them.
+  const box = $('#toasts');
+  const same = !action && [...box.children].find(x => x.dataset.msg === msg && x.dataset.kind === kind);
+  if (same) { clearTimeout(same._timer); same.classList.remove('bump'); void same.offsetWidth; same.classList.add('bump'); same._timer = setTimeout(() => same.remove(), 2800); return; }
+  while (box.children.length >= 3) box.firstElementChild.remove();
+  const t = document.createElement('div'); t.dataset.msg = msg; t.dataset.kind = kind; t.className = 'toast ' + kind; t.setAttribute('role', 'status');
   t.innerHTML = (kind === 'ok' ? I('circleCheck') : kind === 'err' ? I('alert') : I('info')) + `<span>${esc(msg)}</span>` + (action ? `<button class="t-act">${esc(action.label)}</button>` : '');
   if (action) t.querySelector('.t-act').onclick = () => { t.remove(); action.fn(); };
-  $('#toasts').appendChild(t); setTimeout(() => t.remove(), action ? 5000 : 2800);
+  box.appendChild(t); t._timer = setTimeout(() => t.remove(), action ? 5000 : 2800);
 }
 let modalOnClose = null, modalReturn = null;
 function openModal(html, cls = '', onClose = null) {
