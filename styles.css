@@ -1031,7 +1031,7 @@ h1{font-size:28px;font-weight:800} h2{font-size:20px;font-weight:800} h3{font-si
 /* sidebar */
 .side{top:0;padding:28px 12px 0;background:#F3EFFA;border-right:1px solid #ECE5F6;gap:0;overflow:hidden auto}
 .side-logo{padding:0 12px 26px}
-.side-logo .logo img{width:214px;height:auto;max-width:100%}
+.side-logo .logo img{width:190px;height:auto;max-width:100%}
 .side-nav{display:flex;flex-direction:column;gap:4px;position:relative;z-index:1}
 .nav-item{min-height:44px;border-radius:12px;color:var(--ink);font-weight:600;font-size:15px;gap:14px;padding:0 14px}
 .nav-item svg{color:var(--ink);width:21px;height:21px}
@@ -1163,7 +1163,7 @@ a.streak-card:hover{border-color:var(--brand-soft-2)}
   .top{left:0;padding:0 14px;gap:8px}
   .burger{display:inline-flex}
   .top-logo{display:flex}
-  .top-logo .logo img{width:150px;height:auto}
+  .top-logo .logo img{width:128px;height:auto}
   .top-search{display:none}
   .top-me-text,.top-me>svg{display:none}
   .side{top:0;bottom:0;z-index:50}
