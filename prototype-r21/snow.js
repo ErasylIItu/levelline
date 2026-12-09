@@ -119,13 +119,13 @@ function mountSnow() {
     const c = document.createElement('canvas'); c.className = 'snow-page'; c.setAttribute('aria-hidden', 'true');
     document.body.prepend(c); SNOW.page = snowField(c, 'page');
   }
-  const hero = document.querySelector('.ll-hero');
+  const hero = document.querySelector('.ll-hero, .auth-art');
   if (hero) {
     if (!SNOW.hero) {
       const c = document.createElement('canvas'); c.className = 'hero-snow'; c.setAttribute('aria-hidden', 'true');
       SNOW.hero = snowField(c, 'hero');
     }
-    hero.insertBefore(SNOW.hero.canvas, hero.querySelector('.hero-text'));
+    hero.insertBefore(SNOW.hero.canvas, hero.querySelector('.hero-text, .auth-copy'));
   }
   snowLoop();
 }

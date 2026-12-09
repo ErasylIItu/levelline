@@ -61,11 +61,14 @@ let verificationEmail = '';
 let verificationRole = null;
 function authRolePicker(mode) {
   const key = mode === 'login' ? 'loginRole' : 'role';
-  const items = [
+  const items = mode === 'login' ? [
+    ['teacher', 'cap', 'Мұғалім', 'Сабақ құру және сыныптарды басқару'],
+    ['student', 'user', 'Оқушы', 'Сабақтарға қатысу және тапсырмаларды орындау'],
+  ] : [
     ['teacher', 'cap', 'Учитель', 'Создаю уроки и веду классы'],
     ['student', 'user', 'Ученик', 'Учусь и выполняю задания'],
   ];
-  return `<div class="role-pick mt-l" data-role-mode="${mode}" role="radiogroup" aria-label="${mode === 'login' ? 'Выберите кабинет' : 'Кто вы'}">${items.map(([role, icon, title, description]) =>
+  return `<div class="role-pick mt-l" data-role-mode="${mode}" role="radiogroup" aria-label="${mode === 'login' ? 'Кабинетті таңдаңыз' : 'Кто вы'}">${items.map(([role, icon, title, description]) =>
     `<button type="button" class="${AUI[key] === role ? 'on' : ''}" data-act="role" data-r="${role}" role="radio" aria-checked="${AUI[key] === role}">${I(icon, 's20')}<span class="b">${title}</span><span class="small muted">${description}</span></button>`
   ).join('')}</div>`;
 }
@@ -75,18 +78,21 @@ function registrationRoleHint() {
     : 'После регистрации преподаватель сможет добавить вас в класс по email.';
 }
 function viewAuth(mode) {
-  const art = `<div class="auth-art">${logo()}
-    <svg class="auth-route" viewBox="0 0 520 300" aria-hidden="true" focusable="false">
-      <path class="route-grid" d="M0 60h520M0 120h520M0 180h520M0 240h520M65 0v300M130 0v300M195 0v300M260 0v300M325 0v300M390 0v300M455 0v300"/>
-      <path class="route-glow" d="M35 246h145a16 16 0 0 0 16-16v-60a16 16 0 0 1 16-16h109a16 16 0 0 0 16-16V75a16 16 0 0 1 16-16h104"/>
-      <path class="route-line" d="M35 246h145a16 16 0 0 0 16-16v-60a16 16 0 0 1 16-16h109a16 16 0 0 0 16-16V75a16 16 0 0 1 16-16h104"/>
-      <circle class="route-stop" cx="35" cy="246" r="7"/><circle class="route-stop" cx="264" cy="154" r="7"/>
-      <circle class="route-end-halo" cx="457" cy="59" r="17"/><circle class="route-end" cx="457" cy="59" r="8"/>
-    </svg></div>`;
+  const art = `<div class="auth-art">
+    <picture class="auth-photo"><source media="(max-width:880px)" srcset="media/ui/login/student-london-m.webp" type="image/webp"><source srcset="media/ui/login/student-london.webp" type="image/webp"><img src="media/ui/login/student-london.jpg" width="1005" height="720" alt=""></picture>
+    <div class="auth-flag flag-slot" data-kind="uk" data-fade=".45" data-wave=".7"></div>
+    <svg class="auth-wave" viewBox="0 0 800 150" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 60C150 10 300 110 470 70 610 38 720 50 800 30V150H0Z" fill="#E6DCFA" fill-opacity=".85"/><path d="M0 100C170 60 330 140 520 100 650 74 740 90 800 78V150H0Z" fill="#D5C3F6"/><path d="M0 100C170 60 330 140 520 100 650 74 740 90 800 78" fill="none" stroke="#A47BEA" stroke-width="2" stroke-opacity=".55"/></svg>
+    <div class="auth-copy">
+      <a class="auth-logo" href="#/" aria-label="Level Line — басты бет"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"></a>
+      <h2 class="auth-title">Ағылшын тілі <br>курсына <br><em>қош келдің!</em></h2>
+      <span class="auth-rule" aria-hidden="true"></span>
+      <p class="auth-tag">Білім <i>•</i> Тәжірибе <i>•</i> Нәтиже</p>
+      <ul class="auth-feats"><li><span>${I('video', 's18')}</span>Онлайн сабақтар</li><li><span>${I('headphones', 's18')}</span>Практика мен қолдау</li><li><span>${I('cal', 's18')}</span>Өзіңе ыңғайлы формат</li></ul>
+    </div></div>`;
   const form = mode === 'login'
-    ? `<div class="auth-box"><h1>Вход</h1><p class="muted mt-s">Рады видеть вас снова.</p>${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">Электронная почта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" required autofocus></div><div class="field"><label class="label" for="lf-p">Пароль</label><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" required><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block">Войти</button></form>
-      <p class="center mt small muted">Нет аккаунта? <a class="b" style="color:var(--brand-ink)" href="#/register">Зарегистрироваться</a></p>
-      ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Забыли пароль?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('cap', 's16')} Учитель</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Ученик</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте учителя и ученика в двух вкладках: изменения видны сразу.</p>`}</div>`
+    ? `<div class="auth-box auth-login"><h1>Кіру</h1><p class="muted mt-s">Өз аккаунтыңа кіріп, оқуыңды жалғастыр!</p>${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">${I('mail', 's16')}Электронды пошта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" placeholder="E-mail енгізіңіз" required autofocus></div><div class="field"><label class="label" for="lf-p">${I('lock', 's16')}Құпиясөз</label><div class="pass-wrap"><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" placeholder="Құпиясөз енгізіңіз" required><button type="button" class="pass-eye" data-act="pass-eye" aria-label="Құпиясөзді көрсету" aria-pressed="false">${I('eyeoff', 's20')}</button></div><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block auth-go">Кіру ${I('arrowr', 's18')}</button></form>
+      <p class="center mt small muted">Аккаунтың жоқ па? <a class="b" style="color:var(--brand-ink)" href="#/register">Тіркелу</a></p>
+      ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Құпиясөзді ұмыттың ба?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('cap', 's16')} Учитель</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Ученик</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте учителя и ученика в двух вкладках: изменения видны сразу.</p>`}</div>`
     : mode === 'verify'
     ? `<div class="auth-box"><h1>Подтвердите почту</h1><p class="muted mt-s">Введите код из последнего письма Level Line. Код можно использовать один раз.</p>
       <form id="verify-form" class="mt-l"><div class="field"><label class="label" for="verify-email">Электронная почта</label><input class="input" id="verify-email" name="email" type="email" autocomplete="email" value="${esc(verificationEmail)}" required></div>
@@ -106,7 +112,7 @@ function viewAuth(mode) {
     : `<div class="auth-box"><h1>Регистрация</h1><p class="muted mt-s" id="registration-role-hint" aria-live="polite">${LL_CLOUD ? registrationRoleHint() : 'Создайте аккаунт за минуту.'}</p>${authRolePicker('register')}
       <form id="rf" novalidate><div class="field"><label class="label" for="rf-n">Имя</label><input class="input" id="rf-n" name="name" required autofocus autocomplete="name"></div><div class="field"><label class="label" for="rf-e">Электронная почта</label><input class="input" id="rf-e" name="email" type="email" autocomplete="username" required></div><div class="field"><label class="label" for="rf-p">Пароль</label><input class="input" id="rf-p" name="pass" type="password" minlength="6" autocomplete="new-password" required><div class="hint">Минимум 6 символов</div></div><div class="hint mb" id="rf-err" role="alert" style="color:var(--bad)"></div><button class="btn primary block">Создать аккаунт</button></form>
       <p class="center mt small muted">Уже есть аккаунт? <a class="b" style="color:var(--brand-ink)" href="#/login">Войти</a></p></div>`;
-  return `<div class="auth">${art}<div class="auth-form">${form}</div></div>`;
+  return `<div class="auth">${art}<div class="auth-form">${form}<svg class="auth-city" viewBox="0 0 640 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false"><g fill="currentColor"><rect y="118" width="640" height="32"/><path d="M40 118V80h14V62l8-14 8 14v18h14v38zM112 118V92h20V70h10v22h20v26zM176 40h22v78h-22zM174 40l13-28 13 28zM214 118V86h30v32zM262 118V72l16-12 16 12v46zM330 118v-30a24 24 0 0 1 48 0v30zM351 48h6v16h-6zM398 118V96h40V80h18v38zM470 60h8v58h-8zM536 60h8v58h-8zM462 64h90v8h-90zM570 118V90h50v28z"/></g><g fill="none" stroke="currentColor"><path d="M474 64c16 28 52 28 66 0" stroke-width="4"/><circle cx="600" cy="62" r="34" stroke-width="4"/><path d="M600 28v68M566 62h68M576 38l48 48M624 38l-48 48" stroke-width="2"/></g></svg></div></div>`;
 }
 function authAfter() {
   if (LL_CLOUD) { cloudAuthAfter(); return; }
@@ -308,13 +314,13 @@ function render() {
   const r = route(), u = me(), app = $('#app'), p = r.parts;
   if (!cloudReady) return;
   if (LL_CLOUD && Cloud?.takeSessionEnded?.()) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
-  if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); return; }
+  if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); mountFlags(); mountSnow(); return; }
   if (p[0] !== 's' || p[1] !== 'lesson') LP = null;
   document.body.classList.remove('menu-open');
   if (!u) {
     if (p[0] === 'teacher-access' && LL_CLOUD) AUI.loginRole = 'teacher';
     if (p[0] !== 'login' && p[0] !== 'register' && !(LL_CLOUD && ['recover','verify'].includes(p[0]))) { location.hash = '#/login'; return; }
-    document.title = ({ login: 'Вход', register: 'Регистрация', recover: 'Восстановление пароля', verify: 'Подтверждение почты' }[p[0]]) + ' · Level Line'; document.body.classList.remove('full'); app.innerHTML = viewAuth(p[0]); authAfter(); return;
+    document.title = ({ login: 'Вход', register: 'Регистрация', recover: 'Восстановление пароля', verify: 'Подтверждение почты' }[p[0]]) + ' · Level Line'; document.body.classList.remove('full'); app.innerHTML = viewAuth(p[0]); authAfter(); mountFlags(); mountSnow(); return;
   }
   if (LL_CLOUD && p[0] === 'teacher-access') {
     goToCabinet(); return;
@@ -408,6 +414,13 @@ const MAINACT = {
     catch (error) { toast(cloudError(error), 'err'); }
   },
   'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; },
+  'pass-eye': el => {
+    const input = el.parentElement.querySelector('input'), show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    el.setAttribute('aria-pressed', String(show));
+    el.setAttribute('aria-label', show ? 'Құпиясөзді жасыру' : 'Құпиясөзді көрсету');
+    el.innerHTML = I(show ? 'eye' : 'eyeoff', 's20');
+  },
   'role': el => {
     const picker = el.closest('.role-pick');
     const key = picker.dataset.roleMode === 'login' ? 'loginRole' : 'role';
