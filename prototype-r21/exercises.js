@@ -29,7 +29,8 @@ const selCorrect = raw => { const o = selOpts(raw); return (o.find(x => x.c) || 
 const splitPair = line => { const m = line.split(/\s+[—–-]\s+|\s*=\s*|\t/); return [m[0]?.trim() || '', m.slice(1).join(' ').trim()]; };
 const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 const ok = items => items.length > 0 && items.every(Boolean);
-const cls = (res, i) => res ? (res[i] ? 'ok' : 'bad') : '';
+const cls = (res, i) => res ? (res[i] ? 'ok' : res[i] === false ? 'bad' : '') : '';
+const rcls = (st, i) => st.shown?.includes(i) ? 'shown' : cls(st.res, i);
 const graded = ex => !!(T[ex.type] && (T[ex.type].auto || T[ex.type].review || T[ex.type].game));
 const answered = (ex, k) => { const a = S.answers[k]; if (!a || a.partial) return false; const t = T[ex.type]; return t.auto ? true : t.review ? !!a.review : !!a.done; };
 
@@ -206,17 +207,18 @@ T.match = {
       const partner = left ? matches[i] : leftByRight.get(i);
       const linked = partner != null;
       const active = left && st.d.l === i;
-      const result = linked ? cls(st.res, left ? i : partner) : '';
+      const result = linked ? rcls(st, left ? i : partner) : '';
+      const fixed = linked && st.lock?.[left ? i : partner];
       const pair = pairs[i];
       const secondary = linked ? pairs[partner]?.[left ? 1 : 0] : '';
       const answer = left && st.reveal && !st.res?.[i] ? pair[1] : null;
       const status = result === 'ok' ? 'Верно' : result === 'bad' ? 'Неверно' : 'Пара';
-      return `<button class="m-item m-${side} ${active ? 'sel' : ''} ${linked ? 'linked' : ''} ${result}" style="--match-row:${row + 1}" data-act="m-${side}" data-i="${i}" aria-pressed="${active || linked}" ${st.inter ? '' : 'disabled'}><span class="m-copy"><span>${esc(pair[left ? 0 : 1])}</span>${answer != null ? `<span class="m-solution">Ответ: ${esc(answer)}</span>` : ''}${linked ? `<span class="sr">${status}: ${esc(secondary || '')}</span>` : ''}</span><span class="m-port" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : ''}</span></button>`;
+      return `<button class="m-item m-${side} ${active ? 'sel' : ''} ${linked ? 'linked' : ''} ${result}" style="--match-row:${row + 1}" data-act="m-${side}" data-i="${i}" aria-pressed="${active || linked}" ${st.inter && !fixed ? '' : 'disabled'}><span class="m-copy"><span>${esc(pair[left ? 0 : 1])}</span>${answer != null ? `<span class="m-solution">Ответ: ${esc(answer)}</span>` : ''}${linked ? `<span class="sr">${status}: ${esc(secondary || '')}</span>` : ''}</span><span class="m-port" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : ''}</span></button>`;
     };
     const paths = links.map(i => {
       const start = i * 100 + 50;
       const end = right.indexOf(Number(matches[i])) * 100 + 50;
-      return `<path class="${cls(st.res, i)}" vector-effect="non-scaling-stroke" d="M0 ${start} C49 ${start} 51 ${end} 100 ${end}"/>`;
+      return `<path class="${rcls(st, i)}" vector-effect="non-scaling-stroke" d="M0 ${start} C49 ${start} 51 ${end} 100 ${end}"/>`;
     }).join('');
     return `<div class="match-meta" aria-live="polite"><span>${st.inter ? (st.d.l != null ? 'Выберите пару справа.' : 'Выберите элемент слева, затем пару справа.') : 'Сопоставление'}</span><span>${links.length} / ${pairs.length} пар</span></div><div class="match"><svg class="match-links" viewBox="0 0 100 ${pairs.length * 100}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${paths}</svg>${indices.map((i, row) => button('l', i, row)).join('')}${right.map((i, row) => button('r', i, row)).join('')}</div>`;
   },
@@ -230,8 +232,9 @@ T.order_sentence = {
   def: () => ({ items: ['I am from Kazakhstan', 'Nice to meet you'] }),
   render: (ex, st) => ex.data.items.map((s, si) => {
     const w = s.split(/\s+/), pool = shuffle(w, ex.id + si), b = st.d.b?.[si] || [];
-    return `<div class="q"><div class="build ${st.res ? (st.res[si] ? 'ok' : 'bad') : ''}">${b.map((wi, pos) => `<button class="chip-w" data-act="os-rm" data-s="${si}" data-p="${pos}" ${st.inter ? '' : 'disabled'}>${esc(w[wi])}</button>`).join('') || '<span class="faint small">Нажимайте слова по порядку</span>'}</div>
-    ${st.inter ? `<div class="row wrap gap-s">${pool.map(wi => `<button class="chip-w ${b.includes(wi) ? 'used' : ''}" data-act="os-add" data-s="${si}" data-w="${wi}" ${b.includes(wi) ? 'disabled' : ''}>${esc(w[wi])}</button>`).join('')}</div>` : ''}
+    const fixed = st.lock?.[si], can = st.inter && !fixed;
+    return `<div class="q"><div class="build ${rcls(st, si)}">${b.map((wi, pos) => `<button class="chip-w" data-act="os-rm" data-s="${si}" data-p="${pos}" ${can ? '' : 'disabled'}>${esc(w[wi])}</button>`).join('') || '<span class="faint small">Нажимайте слова по порядку</span>'}</div>
+    ${can ? `<div class="row wrap gap-s">${pool.map(wi => `<button class="chip-w ${b.includes(wi) ? 'used' : ''}" data-act="os-add" data-s="${si}" data-w="${wi}" ${b.includes(wi) ? 'disabled' : ''}>${esc(w[wi])}</button>`).join('')}</div>` : ''}
     ${st.reveal && (!st.res || !st.res[si]) ? `<div class="right-ans mt-s" style="margin-left:0">${esc(s)}</div>` : ''}</div>`;
   }).join(''),
   eval: (ex, d) => ex.data.items.map((s, si) => { const w = s.split(/\s+/); return norm((d.b?.[si] || []).map(i => w[i]).join(' ')) === norm(s); }),
@@ -245,10 +248,12 @@ T.order_text = {
   init: ex => ({ o: shuffle(ex.data.lines.map((_, i) => i), ex.id) }),
   render: (ex, st) => {
     const order = st.d.o || [];
+    const free = order.map((_, k) => k).filter(k => !st.lock?.[k]);
     const rows = order.map((li, k) => {
-      const result = cls(st.res, k);
-      const tools = st.inter ? `<div class="order-tools"><button data-act="ot-up" data-k="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Поднять строку ${k + 1}">${I('up', 's16')}</button><button data-act="ot-down" data-k="${k}" ${k === order.length - 1 ? 'disabled' : ''} aria-label="Опустить строку ${k + 1}">${I('down', 's16')}</button></div>` : '';
-      return `<li class="otl ${result}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter ? '<span class="order-grip" aria-hidden="true"></span>' : ''}${tools}</li>`;
+      const result = rcls(st, k), fixed = st.lock?.[k], at = free.indexOf(k);
+      const up = free[at - 1], down = free[at + 1];
+      const tools = st.inter && !fixed ? `<div class="order-tools"><button data-act="ot-up" data-k="${k}" data-to="${up ?? ''}" ${up == null ? 'disabled' : ''} aria-label="Поднять строку ${k + 1}">${I('up', 's16')}</button><button data-act="ot-down" data-k="${k}" data-to="${down ?? ''}" ${down == null ? 'disabled' : ''} aria-label="Опустить строку ${k + 1}">${I('down', 's16')}</button></div>` : '';
+      return `<li class="otl ${result} ${fixed ? 'is-locked' : ''}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter && !fixed ? '<span class="order-grip" aria-hidden="true"></span>' : ''}${tools}</li>`;
     }).join('');
     const solution = st.reveal && (!st.res || !ok(st.res)) ? `<div class="order-solution"><span>Правильный порядок</span><ol>${ex.data.lines.map(line => `<li>${esc(line)}</li>`).join('')}</ol></div>` : '';
     return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строку на нужное место или используйте стрелки.</span><span class="order-touch-guide">Удерживайте строку и перетащите её или используйте стрелки.</span></p>' : ''}<ol class="order-list ${st.inter ? 'is-sortable' : ''}" aria-label="Строки упражнения">${rows}</ol>${solution}`;
@@ -263,8 +268,9 @@ T.unscramble = {
   def: () => ({ items: [{ w: 'summer', hint: 'тёплый сезон' }] }),
   render: (ex, st) => ex.data.items.map((it, i) => {
     const L = it.w.split(''), pool = shuffle(L, ex.id + i), b = st.d.b?.[i] || [];
-    return `<div class="q center"><div class="small muted mb-s">${esc(it.hint || '')}</div><div class="slot-line">${L.map((_, k) => `<button class="slot" style="${st.res ? `color:${st.res[i] ? 'var(--ok)' : 'var(--bad)'};border-color:currentColor` : ''}" data-act="us-rm" data-i="${i}" data-p="${k}" ${st.inter && b[k] != null ? '' : 'disabled'}>${b[k] != null ? esc(L[b[k]]) : ''}</button>`).join('')}</div>
-    ${st.inter ? `<div class="letters">${pool.map(li => `<button class="letter ${b.includes(li) ? 'used' : ''}" data-act="us-add" data-i="${i}" data-l="${li}" ${b.includes(li) ? 'disabled' : ''}>${esc(L[li])}</button>`).join('')}</div>` : ''}
+    const can = st.inter && !st.lock?.[i];
+    return `<div class="q center"><div class="small muted mb-s">${esc(it.hint || '')}</div><div class="slot-line ${rcls(st, i)}">${L.map((_, k) => `<button class="slot" data-act="us-rm" data-i="${i}" data-p="${k}" ${can && b[k] != null ? '' : 'disabled'}>${b[k] != null ? esc(L[b[k]]) : ''}</button>`).join('')}</div>
+    ${can ? `<div class="letters">${pool.map(li => `<button class="letter ${b.includes(li) ? 'used' : ''}" data-act="us-add" data-i="${i}" data-l="${li}" ${b.includes(li) ? 'disabled' : ''}>${esc(L[li])}</button>`).join('')}</div>` : ''}
     ${st.reveal && (!st.res || !st.res[i]) ? `<div class="right-ans">${esc(it.w)}</div>` : ''}</div>`;
   }).join(''),
   eval: (ex, d) => ex.data.items.map((it, i) => { const L = it.w.split(''); return norm((d.b?.[i] || []).map(k => L[k]).join('')) === norm(it.w); }),
@@ -451,6 +457,11 @@ function exState(ex, ctx) {
   let res = null, inter = !locked, reveal = !!ctx.showAns;
   if (t.auto && A) { res = A.items; inter = false; if (ctx.mode !== 'view' && !A.ok && !ctx.noReveal) reveal = true; }
   if (A?.partial) { res = null; reveal = false; inter = true; }  // drag words: still being placed
+  let shown = null, lock = null;
+  if (A?.retry && A.partial) {
+    // Three tries: right parts stay locked, wrong ones stay red until the student changes them.
+    lock = A.items; res = A.items.map((x, i) => x ? true : retryPart(ex, d, i) === retryPart(ex, A.v, i) ? false : null);
+  } else if (Array.isArray(A?.shown) && !A.partial) { shown = A.shown; reveal = false; }
   if (t.review && A?.review && !EDITING[k]) inter = false;
   if (locked) inter = false;
   const f = finalOf(ex, ctx);
@@ -460,7 +471,7 @@ function exState(ex, ctx) {
     if (f.retake) { res = null; reveal = false; inter = !FA || !!RETAKE[k]; }
     else if (FA) { res = FA.items || null; inter = false; reveal = reveal && !LL_CLOUD; }
   }
-  return { k, A, d, res, inter, reveal, locked, ctx, final: f };
+  return { k, A, d, res, inter, reveal, locked, ctx, final: f, shown, lock };
 }
 function commentBlock(ex, st) {
   const t = T[ex.type]; if (!graded(ex)) return '';
@@ -491,6 +502,12 @@ function renderEx(ex, ctx, num) {
   else if (t.instant && ctx.mode !== 'view' && (!A || A.partial)) {
     const n = gapsOf(ex.data.text).length, done = (A?.gaps || []).filter(g => g.ok || g.shown).length;
     foot = `<span class="xs muted">${done ? `Расставлено ${done} из ${n}` : `Пропусков: ${n}`}${ctx.mode === 'student' ? ' · ответ отправится сам, когда все слова будут на местах' : ''}</span>`;
+  } else if (t.auto && A?.retry && A.partial) {
+    const right = A.items.filter(Boolean).length;
+    foot = ctx.mode === 'view' ? `<span class="badge">В процессе · попытка ${A.tries} из ${RETRY_MAX}</span><span class="xs muted">${ago(A.at)}</span>`
+      : `<button class="btn primary sm" data-act="ex-check">${I('check', 's16')} Проверить</button><span class="xs muted">Попытка ${A.tries + 1} из ${RETRY_MAX} · верно ${right} из ${A.items.length}</span>`;
+  } else if (t.auto && !A && retryOf(ex, ctx)) {
+    foot = `<button class="btn primary sm" data-act="ex-check">${I('check', 's16')} Проверить</button><span class="xs muted">${RETRY_MAX} попытки</span>`;
   } else if (t.auto) {
     if (ctx.mode === 'view') foot = A ? `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Верно' : I('x') + ` ${A.items.filter(Boolean).length} из ${A.items.length}`}</span><span class="xs muted">${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
     else if (!A) foot = `<button class="btn primary sm" data-act="ex-check">${ctx.mode === 'student' ? I('send', 's16') + ' Отправить ответ' : I('check', 's16') + ' Проверить'}</button>`;
@@ -500,9 +517,9 @@ function renderEx(ex, ctx, num) {
     else if (A?.review && !EDITING[st.k]) foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span><button class="btn sm ghost" data-act="ex-retry">${I('edit', 's16')} Изменить ответ</button>`;
     else foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить учителю</button><span class="xs muted">Проверяет учитель</span>`;
   } else if (t.game && ctx.mode === 'view') foot = A?.done ? `<span class="badge ok">${I('check')} Сыграно ${A.score} из ${A.total}</span>` : '<span class="badge">Ещё не играл</span>';
-  const shownCount = (A?.gaps || []).filter(g => g.shown).length;
+  const shownCount = (A?.gaps || []).filter(g => g.shown).length || (Array.isArray(A?.shown) ? A.shown.length : 0);
   // Word-drag result in plain words: how many are right and how many answers were shown after 3 mistakes.
-  if (t.instant && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено учителю' : ''}</span>`;
+  if ((t.instant || Array.isArray(A?.shown)) && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено учителю' : ''}</span>`;
   const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
   if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
   if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
@@ -547,6 +564,7 @@ function checkEx(k) {
   if (!entry || !T[entry.ex.type]?.auto || entry.ctx.mode === 'view') return;
   const { ex, ctx } = entry;
   if (ctx.mode === 'student' && finalOf(ex, ctx)) return sendFinalTest(k);
+  if (retryOf(ex, ctx) && (!getA(k, ctx) || getA(k, ctx).partial)) return retryCheck(k);
   if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, DR[k] || {});
   if (ctx.mode === 'student') S = loadStore() || S;
   const previous = getA(k, ctx);
@@ -560,6 +578,54 @@ function checkEx(k) {
   toast(ok(items) ? 'Отлично, всё верно' : `Верно ${items.filter(Boolean).length} из ${items.length}`, ok(items) ? 'ok' : '');
   afterAnswer(ctx);
 }
+/* ---------- Three tries: building sentences, matching, words from letters, putting text in order ----------
+   After a check the right parts lock (green) and the wrong ones turn red until changed. After the third check
+   (or when all is right) the answer is final: what is still wrong is filled in with the right answer, marked "shown". */
+const RETRY_TYPES = new Set(['order_sentence', 'match', 'unscramble', 'order_text']), RETRY_MAX = 3;
+const retryOf = (ex, ctx) => RETRY_TYPES.has(ex.type) && ctx.mode !== 'view' && !finalOf(ex, ctx);
+const retryPart = (ex, d, i) => JSON.stringify(ex.type === 'match' ? d?.m?.[i] ?? null : ex.type === 'order_text' ? d?.o?.[i] ?? null : d?.b?.[i] || []);
+function retryLocks(k) { const r = REG[k]; const A = r && getA(k, r.ctx); return A?.retry && A.partial ? A.items : null; }
+function retryFill(ex, v, shown) {
+  for (const i of shown) {
+    if (ex.type === 'match') (v.m ||= {})[i] = i;
+    else if (ex.type === 'order_text') v.o[i] = i;
+    else { const n = ex.type === 'unscramble' ? ex.data.items[i].w.split('').length : ex.data.items[i].split(/\s+/).length; (v.b ||= {})[i] = [...Array(n).keys()]; }
+  }
+}
+function retryLocal(ex, prev, d) {
+  const before = prev?.retry && prev.partial ? prev.items : [];
+  const items = T[ex.type].eval(ex, d).map((x, i) => x || !!before[i]);
+  const tries = (prev?.retry && prev.partial ? prev.tries : 0) + 1, v = JSON.parse(JSON.stringify(d)), at = Date.now();
+  if (ok(items) || tries >= RETRY_MAX) { const shown = items.flatMap((x, i) => x ? [] : [i]); retryFill(ex, v, shown); return { v, items, tries, ok: ok(items), shown, at }; }
+  return { v, items, tries, partial: true, retry: true, at };
+}
+async function retryCheck(k) {
+  const { ex, ctx } = REG[k];
+  const d = DR[k] || {};
+  let A;
+  if (LL_CLOUD && ctx.mode === 'student') {
+    const lid = lessonLoc(ex.id)?.lid;
+    if (!lid || cloudSubmitting.has(k) || ctx.finished) return;
+    cloudSubmitting.add(k);
+    try { A = await Cloud.retryTry(ctx.cid, lid, ex.id, d); if (me()?.id !== ctx.who) return; }
+    catch (error) { toast(cloudError(error), 'err'); return; }
+    finally { cloudSubmitting.delete(k); }
+  } else {
+    if (ctx.mode === 'student') S = loadStore() || S;
+    A = retryLocal(ex, getA(k, ctx), d);
+  }
+  setA(k, ctx, A);
+  if (A.partial) DR[k] = JSON.parse(JSON.stringify(A.v)); else { delete DR[k]; delete EDITING[k]; }
+  if (ctx.mode === 'student') draftsSave?.();
+  refreshEx(k);
+  const right = A.items.filter(Boolean).length, all = A.items.length;
+  const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`); if (el) { el.classList.add(A.ok ? 'flash-ok' : 'flash-bad'); setTimeout(() => el.classList.remove('flash-ok', 'flash-bad'), 900); }
+  if (A.ok) toast('Отлично, всё верно', 'ok');
+  else if (A.partial) toast(`Верно ${right} из ${all}. Исправьте красные · осталось попыток: ${RETRY_MAX - A.tries}`);
+  else toast(`Верно ${right} из ${all}. Правильные ответы показаны`);
+  if (!A.partial) afterAnswer(ctx);
+}
+
 /* ---------- Final test: several attempts, the best one counts ----------
    Settings live on the exercise (final, pass, tries); the teacher may add attempts per student.
    In the cloud the server counts attempts and grades; locally the same rules run here. */
@@ -781,8 +847,10 @@ document.addEventListener('pointermove', event => {
     const r = dgDrag.chip.getBoundingClientRect();
     dgDrag.ghost = dgDrag.chip.cloneNode(true);
     dgDrag.ghost.classList.add('dg-ghost'); dgDrag.ghost.removeAttribute('data-act');
-    dgDrag.ghost.style.width = r.width + 'px'; dgDrag.ghost.style.height = r.height + 'px';
-    const cs = getComputedStyle(dgDrag.chip); dgDrag.ghost.style.fontSize = cs.fontSize; dgDrag.ghost.style.padding = cs.padding;
+    // A word of two parts ("is turning") stays on one line; the card grows with it instead of spilling over.
+    dgDrag.ghost.style.minWidth = r.width + 'px'; dgDrag.ghost.style.minHeight = r.height + 'px'; dgDrag.ghost.style.whiteSpace = 'nowrap';
+    const cs = getComputedStyle(dgDrag.chip);
+    Object.assign(dgDrag.ghost.style, { fontSize: cs.fontSize, padding: cs.padding, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily, lineHeight: cs.lineHeight, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 'auto', height: 'auto' });
     // Hold the card by the point where it was grabbed, not where the pointer is after the first move.
     dgDrag.dx = dgDrag.x - r.left; dgDrag.dy = dgDrag.y - r.top;
     document.body.appendChild(dgDrag.ghost);
@@ -864,8 +932,13 @@ function refreshExerciseControl(k, selector, fallback = selector) {
 function moveOrder(k, from, to, action) {
   const order = DR[k]?.o;
   if (!order || from === to || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
-  const [line] = order.splice(from, 1);
-  order.splice(to, 0, line);
+  // After a check the right lines are locked: the others move around them.
+  const fixed = retryLocks(k);
+  if (fixed?.[from] || fixed?.[to]) return;
+  const free = order.map((_, i) => i).filter(i => !fixed?.[i]), vals = free.map(i => order[i]);
+  const [line] = vals.splice(free.indexOf(from), 1);
+  vals.splice(free.indexOf(to), 0, line);
+  free.forEach((p, j) => { order[p] = vals[j]; });
   if (!action) { refreshEx(k); return; }
   const row = `[data-order-row="${to}"]`;
   refreshExerciseControl(k, `${row} [data-act="${action}"]:enabled`, `${row} .order-tools button:enabled`);
@@ -875,7 +948,7 @@ function moveOrder(k, from, to, action) {
    a quick swipe still scrolls the page. A press without moving stays a click. */
 let sortDrag = null, sortClickBlockUntil = 0;
 const SORT_KINDS = [
-  { item: '.order-list.is-sortable .otl', handle: '.order-grip', target: el => el.closest('.order-list.is-sortable .otl'),
+  { item: '.order-list.is-sortable .otl:not(.is-locked)', handle: '.order-grip', target: el => el.closest('.order-list.is-sortable .otl:not(.is-locked)'),
     drop: (from, to) => { const k = kOf(from); moveOrder(k, Number(from.dataset.orderRow), Number(to.dataset.orderRow)); } },
   { item: '.ex .col-bank .chip-w[data-act="col-w"]:enabled, .cols.is-sortable .chip-w[data-act="col-w"]:enabled', handle: '.chip-w', instant: true,
     target: el => el.closest('.cols.is-sortable .colbox, .col-bank'),
@@ -893,6 +966,7 @@ function sortBegin(s) {
   s.ghost = s.el.cloneNode(true);
   s.ghost.classList.add('dg-ghost', 'sort-ghost'); s.ghost.removeAttribute('data-act');
   s.ghost.style.width = r.width + 'px'; s.ghost.style.height = r.height + 'px';
+  if (!s.ghost.classList.contains('otl')) Object.assign(s.ghost.style, { width: 'auto', height: 'auto', minWidth: r.width + 'px', minHeight: r.height + 'px', whiteSpace: 'nowrap' });
   s.dx = s.x - r.left; s.dy = s.y - r.top;
   s.ghost.style.transform = `translate(${s.x - s.dx}px, ${s.y - s.dy}px)`;
   document.body.appendChild(s.ghost);
@@ -1013,8 +1087,8 @@ const EXACT = {
   'os-rm': el => { const k = kOf(el), d = DR[k], s = el.dataset.s; d.b[s].splice(+el.dataset.p, 1); refreshEx(k); },
   'us-add': el => { const k = kOf(el), d = DR[k], i = el.dataset.i; d.b ||= {}; const arr = d.b[i] ||= []; const free = arr.findIndex(x => x == null); if (free >= 0) arr[free] = +el.dataset.l; else arr.push(+el.dataset.l); refreshEx(k); },
   'us-rm': el => { const k = kOf(el), d = DR[k], i = el.dataset.i; const arr = d.b[i]; arr[+el.dataset.p] = null; while (arr.length && arr[arr.length - 1] == null) arr.pop(); refreshEx(k); },
-  'ot-up': el => moveOrder(kOf(el), +el.dataset.k, +el.dataset.k - 1, 'ot-up'),
-  'ot-down': el => moveOrder(kOf(el), +el.dataset.k, +el.dataset.k + 1, 'ot-down'),
+  'ot-up': el => el.dataset.to !== '' && moveOrder(kOf(el), +el.dataset.k, +el.dataset.to, 'ot-up'),
+  'ot-down': el => el.dataset.to !== '' && moveOrder(kOf(el), +el.dataset.k, +el.dataset.to, 'ot-down'),
   'col-w': el => { const k = kOf(el), d = DR[k], w = +el.dataset.w; d.a ||= {}; if (d.a[w] != null) { delete d.a[w]; d.sel = null; } else d.sel = d.sel === w ? null : w; refreshEx(k); },
   'col-c': el => { const k = kOf(el), d = DR[k]; if (d.sel == null) return; (d.a ||= {})[d.sel] = +el.dataset.c; d.sel = null; refreshEx(k); },
   'rec-start': el => recStart(kOf(el)),

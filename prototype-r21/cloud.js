@@ -414,6 +414,7 @@ async function openCloud() {
       await refresh();
       return added;
     },
+    async retryTry(cid, lid, ex, answer) { return rpc('prototype_retry_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
     async submit(cid, lid, ex, answer) { return rpc('prototype_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
     async gapTextTry(cid, lid, ex, gap, text) {
       return rpc('prototype_gap_text_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_text: text });

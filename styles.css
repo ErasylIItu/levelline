@@ -6,7 +6,7 @@
    ========================================================= */
 @font-face{font-family:"Manrope";src:url("fonts/Manrope.ttf") format("truetype");font-style:normal;font-weight:200 800;font-display:swap}
 /* Manrope has no Ә Ғ Қ Ң Ұ, so all Cyrillic comes from Golos Text: Kazakh and Russian words stay in one typeface. */
-@font-face{font-family:"Manrope";src:url("fonts/GolosText.ttf") format("truetype");font-style:normal;font-weight:400 900;font-display:swap;unicode-range:U+0400-052F,U+1C80-1C8F,U+2DE0-2DFF,U+A640-A69F}
+@font-face{font-family:"Manrope";src:url("fonts/GolosText.ttf") format("truetype");font-style:normal;font-weight:200 800;font-display:swap;unicode-range:U+0400-052F,U+1C80-1C8F,U+2DE0-2DFF,U+A640-A69F}
 @font-face{font-family:"Playfair Display";src:url("fonts/PlayfairDisplay.ttf") format("truetype");font-style:normal;font-weight:400 900;font-display:swap}
 :root{
   --brand:#6925B5; --primary:#6925B5; --primary-h:#57209A; --on-primary:#ffffff;
@@ -1318,3 +1318,14 @@ html.winter .auth-form::after{content:"";position:absolute;left:-10px;right:-10p
 .answer-comment{margin-top:4px;display:flex;gap:6px;align-items:flex-start}
 .student-answers-name{margin:0;font-size:20px;line-height:1.25}
 .student-answers-head .row{gap:12px}
+/* Three tries: the answer filled in after the last try is amber, as in the word gaps; right parts stay put. */
+.m-item.shown,.otl.shown{--pair-ink:var(--warn);border-color:var(--warn)!important;background:var(--warn-soft)!important;color:var(--warn)!important}
+.match-links path.shown{stroke:var(--warn)}
+.otl.shown .order-position{color:var(--warn)}
+.build.shown{border-color:var(--warn);background:var(--warn-soft);border-radius:var(--r-xs) var(--r-xs) 0 0}
+.build.ok .chip-w,.build.shown .chip-w{opacity:1}
+.slot-line.ok .slot{color:var(--ok);border-color:var(--ok)}
+.slot-line.bad .slot{color:var(--bad);border-color:var(--bad)}
+.slot-line.shown .slot{color:var(--warn);border-color:var(--warn)}
+.m-item.ok:disabled,.m-item.shown:disabled,.otl.is-locked,.slot-line.ok .slot:disabled{opacity:1;cursor:default}
+.otl.is-locked{cursor:default}

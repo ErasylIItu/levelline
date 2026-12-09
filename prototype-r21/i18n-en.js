@@ -1466,3 +1466,20 @@ Object.assign(L10N.en, {
  "Перетащите строку на нужное место или используйте стрелки.": "Drag a line to its place or use the arrows.",
  "Удерживайте строку и перетащите её или используйте стрелки.": "Hold a line and drag it, or use the arrows."
 });
+/* r30 additions */
+Object.assign(L10N.en, {
+ "Верно {} из {}. Исправьте красные · осталось попыток: {}": "Correct: {} of {}. Fix the red ones · tries left: {}",
+ "Верно {} из {}. Правильные ответы показаны": "Correct: {} of {}. The right answers are shown",
+ "Попытка {} из {} · верно {} из {}": "Attempt {} of {} · {} of {} correct",
+ "В процессе · попытка {} из {}": "In progress · attempt {} of {}",
+ "{} попытки": "{} tries",
+ "Пара: {}": "Pair: {}",
+ "Верно: {}": "Correct: {}",
+ "Неверно: {}": "Wrong: {}",
+ "— верная позиция": "— right position",
+ "— неверная позиция": "— wrong position",
+ "Ответ получен": "Answer received",
+ "отправлено учителю": "sent to the teacher",
+ "{} · отправлено учителю": "{} · sent to the teacher",
+ "Проверить": "Check"
+});
