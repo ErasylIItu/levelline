@@ -110,10 +110,12 @@ const ICONS = {
   folder: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
   key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM15.5 7.5l3 3L22 7l-3-3',
   palette: 'M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2a2 2 0 0 0-1.5 3.3A1.8 1.8 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01',
+  dict: 'M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.5 17l3.5-10 3.5 10M9.7 13.6h4.6',
+  bars: 'M6 20v-4M10 20v-8M14 20V8M18 20V4',
   database: 'M12 8c5 0 9-1.3 9-3s-4-3-9-3-9 1.3-9 3 4 3 9 3zM21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5',
 };
 const I = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n] || ''}"/></svg>`;
-const logo = () => `<a class="logo" href="#/" aria-label="Level Line — на главную"><img src="level-line.svg" width="32" height="32" alt=""><span>Level Line</span></a>`;
+const logo = () => `<a class="logo" href="#/" aria-label="Level Line, English Language School — на главную"><img src="media/ui/logo.svg" width="214" height="64" alt=""></a>`;
 
 /* ---------- mini EN→RU dictionary (prototype auto-translate) ---------- */
 const DICT = Object.fromEntries(('apple:яблоко|cat:кот|dog:собака|house:дом|water:вода|book:книга|car:машина|sun:солнце|tree:дерево|milk:молоко|bread:хлеб|coffee:кофе|tea:чай|school:школа|teacher:учитель|student:студент|friend:друг|family:семья|mother:мама|father:папа|city:город|country:страна|work:работа|day:день|night:ночь|morning:утро|evening:вечер|hello:привет|goodbye:до свидания|thank you:спасибо|please:пожалуйста|happy:счастливый|sad:грустный|big:большой|small:маленький|red:красный|green:зелёный|blue:синий|phone:телефон|computer:компьютер|music:музыка|food:еда|fish:рыба|chicken:курица|egg:яйцо|cheese:сыр|rice:рис|soup:суп|juice:сок|orange:апельсин|banana:банан|pizza:пицца|breakfast:завтрак|lunch:обед|dinner:ужин|kitchen:кухня|bed:кровать|door:дверь|window:окно|train:поезд|plane:самолёт|bus:автобус|money:деньги|shop:магазин|time:время|weather:погода|rain:дождь|snow:снег|summer:лето|winter:зима|spring:весна|autumn:осень|name:имя|language:язык|english:английский|doctor:врач|cook:повар|river:река|sea:море|mountain:гора|flower:цветок|bird:птица|horse:лошадь|pig:свинья|rabbit:кролик|get up:вставать|have breakfast:завтракать|go to work:идти на работу|go to bed:ложиться спать|take a shower:принимать душ|nice to meet you:приятно познакомиться|good morning:доброе утро|good evening:добрый вечер|see you:увидимся|take a risk:рискнуть|give up:сдаться|read:читать|write:писать|speak:говорить|listen:слушать|run:бегать|swim:плавать|sleep:спать|eat:есть|drink:пить|love:любить|learn:учить|travel:путешествовать|beautiful:красивый|hungry:голодный|tired:уставший|cold:холодный|hot:горячий|move abroad:переехать за границу|afford:позволить себе|suppose:предполагать|imagine:представлять').split('|').map(p => p.split(':')));
@@ -225,10 +227,22 @@ function openMenu(anchor, items) {
   m.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
   m.onclick = e => { const b = e.target.closest('[data-mi]'); if (!b) return; const it = items[+b.dataset.mi]; closeMenu(); it.do(); };
   m.querySelector('button')?.focus();
-  setTimeout(() => document.addEventListener('click', closeMenuOutside, { once: true }), 0);
+  watchMenu(anchor);
 }
-function closeMenuOutside(e) { if (!e.target.closest('#ctx-menu')) closeMenu(); else document.addEventListener('click', closeMenuOutside, { once: true }); }
-function closeMenu() { $('#ctx-menu')?.remove(); }
+/* One outside-click watcher for the open menu. It is removed together with the menu, so a menu closed by
+   choosing an item no longer leaves a watcher behind that would shut the next menu right after it opens.
+   A click on the button that opened the menu closes it; a click on another menu button opens that menu. */
+let menuAnchor = null;
+function watchMenu(anchor) { menuAnchor = anchor; document.addEventListener('click', closeMenuOutside, true); }
+function closeMenuOutside(e) {
+  const m = $('#ctx-menu');
+  if (!m) { closeMenu(); return; }
+  if (m.contains(e.target)) return;
+  const own = menuAnchor && menuAnchor.contains(e.target);
+  closeMenu();
+  if (own) { e.stopPropagation(); e.preventDefault(); }
+}
+function closeMenu() { $('#ctx-menu')?.remove(); menuAnchor = null; document.removeEventListener('click', closeMenuOutside, true); }
 const sw = (on, act, data = '', label = '') => `<button class="switch ${on ? 'on' : ''}" data-act="${act}" ${data} role="switch" aria-checked="${on}" aria-label="${esc(label)}"></button>`;
 function speak(text, lang = 'en-US') {
   try { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = .92; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { toast('Озвучка недоступна в этом браузере'); }

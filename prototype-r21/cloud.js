@@ -69,6 +69,8 @@ function cloudExercise(original) {
   const reviewField = { essay: 'text', voice: 'audio', photo: 'img' }[ex.type];
   const key = T[ex.type]?.auto ? { kind: 'auto', rules } : reviewField ? { kind: 'review', field: reviewField }
     : T[ex.type]?.game ? { kind: 'game' } : null;
+  // The final test of the lesson: the server allows retakes and gates the next lesson on its score.
+  if (key && isFinalTest(original)) Object.assign(key, { final: true, pass: finalPass(original), tries: finalTries(original) });
   return { ex, key };
 }
 
@@ -136,6 +138,10 @@ function cloudError(error) {
     PGRST301: 'Сессия закончилась. Войдите снова.',
     PGRST303: 'Сессия закончилась. Войдите снова.',
   })[code];
+  if (/Lesson already completed/i.test(text)) return 'Урок уже завершён.';
+  if (/No attempts left/i.test(text)) return 'Попытки закончились — обратитесь к преподавателю.';
+  if (/Final test already passed/i.test(text)) return 'Итоговый тест уже сдан.';
+  if (/Use the final test submission/i.test(text)) return 'Обновите страницу: этот тест стал итоговым.';
   if (known) return known;
   if (/same.*password|different from the old/i.test(text)) return 'Это ваш текущий пароль. Придумайте другой или просто войдите с ним.';
   if (/password should be at least|weak/i.test(text)) return 'Пароль слишком короткий: нужно минимум 8 символов.';
@@ -398,6 +404,7 @@ async function openCloud() {
       return coldLoading.get(key);
     },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
+    async rating(cid) { return rpc('prototype_class_rating', { p_class: cid }); },
     async template(id) { return rpc('prototype_template', { p_id: id }); },
     async enroll(group, email = null, student = null, remove = false) {
       await persist();
@@ -406,7 +413,21 @@ async function openCloud() {
       return added;
     },
     async submit(cid, lid, ex, answer) { return rpc('prototype_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
-    async finish(cid, lid, allow) { return rpc('prototype_finish', { p_class: cid, p_lesson: lid, p_allow_incomplete: allow }); },
+    async gapTry(cid, lid, ex, gap, word) {
+      return rpc('prototype_gap_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_word: word });
+    },
+    async finalSubmit(cid, lid, ex, answer) {
+      const result = await rpc('prototype_final_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer });
+      // A pass may open the next lesson: the server decides, so ask it again.
+      if (result?.passed) refresh().then(() => typeof render === 'function' && render()).catch(() => {});
+      return result;
+    },
+    async finish(cid, lid, allow) {
+      const at = await rpc('prototype_finish', { p_class: cid, p_lesson: lid, p_allow_incomplete: allow });
+      // Finishing may open the next lesson ("по прогрессу").
+      refresh().then(() => typeof render === 'function' && render()).catch(() => {});
+      return at;
+    },
     async comment(cid, ex, student, body) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body }); },
   };
 }

@@ -1,3 +1,6 @@
 node_modules/
 .wrangler/
 loadtest-report-*.json
+.ua/
+.understand-anything/
+.claude/settings.local.json

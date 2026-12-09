@@ -31,7 +31,7 @@ const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean
 const ok = items => items.length > 0 && items.every(Boolean);
 const cls = (res, i) => res ? (res[i] ? 'ok' : 'bad') : '';
 const graded = ex => !!(T[ex.type] && (T[ex.type].auto || T[ex.type].review || T[ex.type].game));
-const answered = (ex, k) => { const a = S.answers[k]; if (!a) return false; const t = T[ex.type]; return t.auto ? true : t.review ? !!a.review : !!a.done; };
+const answered = (ex, k) => { const a = S.answers[k]; if (!a || a.partial) return false; const t = T[ex.type]; return t.auto ? true : t.review ? !!a.review : !!a.done; };
 
 /* ---------- type registry ---------- */
 const T = {};
@@ -87,23 +87,35 @@ T.gap_select = {
 };
 
 T.gap_drag = {
-  label: 'Перетащи слово в пропуск', icon: 'move', auto: true,
+  label: 'Перетащи слово в пропуск', icon: 'move', auto: true, instant: true,
   def: () => ({ text: 'I [am] Anna. She [is] from Spain.' }),
   bank: ex => { if (ex.data.bank) return ex.data.bank; const c = gapsOf(ex.data.text).map(g => g.raw.split('/')[0].trim()); return shuffle(c, ex.id, false).map(i => c[i]); },
   render: (ex, st) => {
-    const bank = T.gap_drag.bank(ex), placed = st.d.p || {}, used = new Set(Object.values(placed).map(Number));
-    const available = bank.map((word, index) => ({ word, index })).filter(({ index }) => !used.has(index));
-    const tiles = available.map(({ word, index }) => `<button type="button" class="chip-w ${st.d.sel === index ? 'sel' : ''}" data-act="dg-chip" data-b="${index}" aria-pressed="${st.d.sel === index}">${esc(word)}</button>`).join('');
-    const words = available.length ? `<div class="bank drag-bank" role="group" aria-label="Доступные слова">${tiles}</div><p class="hint drag-hint">Выберите слово, затем пропуск. Нажмите на вставленное слово, чтобы вернуть его.</p>` : '<p class="hint drag-hint">Все слова расставлены. Нажмите на слово, чтобы вернуть его.</p>';
+    const bank = T.gap_drag.bank(ex), A = st.A;
+    // Live: every word is checked at once, 3 attempts per gap. Old answers (sent all at once) keep the old look.
+    const live = A ? !!A.gaps : st.ctx.mode !== 'view';
+    const placed = live ? (A?.v?.p || {}) : (st.d.p || {}), gaps = A?.gaps || [], flash = DGF[st.k];
+    const used = new Set(Object.values(placed).map(Number));
+    const tiles = bank.map((word, index) => used.has(index)
+      ? (live ? `<button type="button" class="chip-w used" disabled aria-label="${esc(word)} — уже на месте">${esc(word)}</button>` : '')
+      : `<button type="button" class="chip-w ${st.d.sel === index ? 'sel' : ''}" data-act="dg-chip" data-b="${index}" aria-pressed="${st.d.sel === index}">${esc(word)}</button>`).join('');
+    const left = bank.some((_, index) => !used.has(index));
+    const words = left || live ? `<div class="bank drag-bank" role="group" aria-label="Слова">${tiles}</div><p class="hint drag-hint">${live ? 'Перетащите слово в пропуск или нажмите на слово, затем на пропуск. На каждый пропуск 3 попытки.' : 'Выберите слово, затем пропуск. Нажмите на вставленное слово, чтобы вернуть его.'}</p>` : '<p class="hint drag-hint">Все слова расставлены. Нажмите на слово, чтобы вернуть его.</p>';
     const text = parseGaps(ex.data.text).map(token => {
       if (token.t === 'txt') return txt(token.v);
-      const word = bank[placed[token.i]];
-      const isFilled = word != null;
-      const label = `Пропуск ${token.i + 1}${isFilled ? `: ${word}` : ', пусто'}`;
-      const answer = st.reveal && !st.res?.[token.i] ? `<span class="right-ans">${esc(token.raw.split('/')[0])}</span>` : '';
-      return `<button type="button" class="gap drag-gap ${isFilled ? 'is-filled' : 'is-empty'} ${cls(st.res, token.i)}" data-act="dg-gap" data-g="${token.i}" ${st.inter ? '' : 'disabled'} aria-label="${esc(label)}">${isFilled ? esc(word) : '<span aria-hidden="true">…</span>'}</button>${answer}`;
+      const g = gaps[token.i] || {}, wrong = flash?.g === token.i ? bank[flash.w] : null;
+      const word = wrong ?? bank[placed[token.i]];
+      const isFilled = word != null, done = live && (g.ok || g.shown);
+      const state = wrong != null ? 'bad' : g.shown ? 'shown' : g.ok ? 'ok' : live ? '' : cls(st.res, token.i);
+      const label = `Пропуск ${token.i + 1}${g.shown ? `: показан ответ ${word}` : isFilled ? `: ${word}` : ', пусто'}${live && g.err ? `, ошибок ${g.err} из 3` : ''}`;
+      const answer = !live && st.reveal && !st.res?.[token.i] ? `<span class="right-ans">${esc(token.raw.split('/')[0])}</span>` : '';
+      // Three attempt dots stacked next to the gap: red for a mistake, green for the attempt that was right.
+      const err = Math.min(g.err || 0, DG_MAX);
+      const mark = !live ? '' : `<span class="dg-dots" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n < err ? 'bad' : n === err && g.ok ? 'ok' : ''}"></i>`).join('')}</span>`;
+      const btn = `<button type="button" class="gap drag-gap ${isFilled ? 'is-filled' : 'is-empty'} ${state}" data-act="dg-gap" data-g="${token.i}" ${st.inter && !done ? '' : 'disabled'} aria-label="${esc(label)}" ${g.shown ? 'title="Показан правильный ответ"' : ''}>${isFilled ? esc(word) : '<span aria-hidden="true">…</span>'}</button>`;
+      return live ? `<span class="dg-slot">${btn}${mark}</span>` : btn + answer;
     }).join('');
-    return `${st.inter ? words : ''}<div class="gap-text drag-text">${text.split('<br>').map(line => `<div class="drag-line">${line || '&nbsp;'}</div>`).join('')}</div>`;
+    return `${st.inter ? words : ''}<div class="gap-text drag-text ${live ? 'is-live' : ''}">${text.split('<br>').map(line => `<div class="drag-line">${line || '&nbsp;'}</div>`).join('')}</div>`;
   },
   eval: (ex, d) => { const bank = T.gap_drag.bank(ex); return gapsOf(ex.data.text).map(g => d.p?.[g.i] != null && norm(bank[d.p[g.i]]) === norm(g.raw.split('/')[0])); },
   editor: ex => `<label class="label">Текст с пропусками</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Слово для пропуска в скобках: <span class="syntax">[ответ]</span>. Ученик соберёт ответы из перемешанного банка слов. <b id="gap-count"></b></div>`,
@@ -406,9 +418,17 @@ function exState(ex, ctx) {
   const locked = ctx.mode === 'view' || ctx.finished;
   let res = null, inter = !locked, reveal = !!ctx.showAns;
   if (t.auto && A) { res = A.items; inter = false; if (ctx.mode !== 'view' && !A.ok && !ctx.noReveal) reveal = true; }
+  if (A?.partial) { res = null; reveal = false; inter = true; }  // drag words: still being placed
   if (t.review && A?.review && !EDITING[k]) inter = false;
   if (locked) inter = false;
-  return { k, A, d, res, inter, reveal, locked, ctx };
+  const f = finalOf(ex, ctx);
+  if (f && ctx.mode === 'student') {
+    // The final test can be retaken even after the lesson was finished; answers stay hidden until it is over.
+    const FA = A?.final ? A : null;
+    if (f.retake) { res = null; reveal = false; inter = !FA || !!RETAKE[k]; }
+    else if (FA) { res = FA.items || null; inter = false; reveal = reveal && !LL_CLOUD; }
+  }
+  return { k, A, d, res, inter, reveal, locked, ctx, final: f };
 }
 function commentBlock(ex, st) {
   const t = T[ex.type]; if (!graded(ex)) return '';
@@ -428,10 +448,18 @@ function renderEx(ex, ctx, num) {
   const st = exState(ex, ctx); REG[st.k] = { ex: original, ctx, num };
   const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
   const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от учеников</span>` : ''}${tools}</div>` : '')
-    : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
+    : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
   let foot = '';
   const A = st.A;
-  if (t.auto) {
+  if (st.final && ctx.mode !== 'preview') foot = finalFoot(st);
+  else if (t.instant && ctx.mode === 'view' && A?.partial) {
+    const n = A.gaps.length, done = A.gaps.filter(g => g.ok || g.shown).length;
+    foot = `<span class="badge">В процессе · расставлено ${done} из ${n}</span><span class="xs muted">${ago(A.at)}</span>`;
+  }
+  else if (t.instant && ctx.mode !== 'view' && (!A || A.partial)) {
+    const n = gapsOf(ex.data.text).length, done = (A?.gaps || []).filter(g => g.ok || g.shown).length;
+    foot = `<span class="xs muted">${done ? `Расставлено ${done} из ${n}` : `Пропусков: ${n}`}${ctx.mode === 'student' ? ' · ответ отправится сам, когда все слова будут на местах' : ''}</span>`;
+  } else if (t.auto) {
     if (ctx.mode === 'view') foot = A ? `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Верно' : I('x') + ` ${A.items.filter(Boolean).length} из ${A.items.length}`}</span><span class="xs muted">${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
     else if (!A) foot = `<button class="btn primary sm" data-act="ex-check">${ctx.mode === 'student' ? I('send', 's16') + ' Отправить ответ' : I('check', 's16') + ' Проверить'}</button>`;
     else foot = `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Всё верно' : `${A.items.filter(Boolean).length} из ${A.items.length} верно`}</span>${ctx.mode === 'student' ? '<span class="xs muted">Отправлено учителю</span>' : ''}`;
@@ -440,8 +468,11 @@ function renderEx(ex, ctx, num) {
     else if (A?.review && !EDITING[st.k]) foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span><button class="btn sm ghost" data-act="ex-retry">${I('edit', 's16')} Изменить ответ</button>`;
     else foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить учителю</button><span class="xs muted">Проверяет учитель</span>`;
   } else if (t.game && ctx.mode === 'view') foot = A?.done ? `<span class="badge ok">${I('check')} Сыграно ${A.score} из ${A.total}</span>` : '<span class="badge">Ещё не играл</span>';
+  const shownCount = (A?.gaps || []).filter(g => g.shown).length;
+  // Word-drag result in plain words: how many are right and how many answers were shown after 3 mistakes.
+  if (t.instant && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено учителю' : ''}</span>`;
   const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
-  if (ctx.finished && !A && graded(ex)) foot = '<span class="badge">Пропущено</span>';
+  if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
   if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
   return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
 }
@@ -483,6 +514,7 @@ function checkEx(k) {
   const entry = REG[k];
   if (!entry || !T[entry.ex.type]?.auto || entry.ctx.mode === 'view') return;
   const { ex, ctx } = entry;
+  if (ctx.mode === 'student' && finalOf(ex, ctx)) return sendFinalTest(k);
   if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, DR[k] || {});
   if (ctx.mode === 'student') S = loadStore() || S;
   const previous = getA(k, ctx);
@@ -496,6 +528,173 @@ function checkEx(k) {
   toast(ok(items) ? 'Отлично, всё верно' : `Верно ${items.filter(Boolean).length} из ${items.length}`, ok(items) ? 'ok' : '');
   afterAnswer(ctx);
 }
+/* ---------- Final test: several attempts, the best one counts ----------
+   Settings live on the exercise (final, pass, tries); the teacher may add attempts per student.
+   In the cloud the server counts attempts and grades; locally the same rules run here. */
+const RETAKE = {};  // key -> the student started another attempt
+function finalOf(ex, ctx) {
+  if (!isFinalTest(ex) || !ctx?.cid || (ctx.mode !== 'student' && ctx.mode !== 'view')) return null;
+  const lid = lessonLoc(ex.id)?.lid, f = lid && finalStatus(ctx.cid, lid, ctx.who);
+  if (!f || f.ex.id !== ex.id) return null;
+  return { ...f, lid, retake: !f.passed && f.left > 0 };
+}
+function finalFoot(st) {
+  const f = st.final, A = st.A?.final ? st.A : null, att = `${f.tries} ${plural(f.tries, 'попытка', 'попытки', 'попыток')}`;
+  if (st.ctx.mode === 'view') {
+    if (!A) return `<span class="badge">Ещё не выполнено</span><span class="xs muted">Нужно ${f.pass} из ${f.total} · ${att}</span>`;
+    const tries = (A.attempts || []).map(x => `${x.score}/${x.total}`).join(', ');
+    return `<span class="badge ${f.passed ? 'ok' : f.out ? 'bad' : ''}">${f.passed ? I('check') + ' Сдан' : f.out ? I('alert') + ' Попытки закончились' : 'Не сдан'} · лучший ${f.best} из ${f.total}</span><span class="xs muted">Попытки: ${tries || f.used} из ${f.tries} · ${ago(A.at)}</span>`;
+  }
+  if (!A || RETAKE[st.k]) return `<button class="btn primary sm" data-act="ex-check">${I('send', 's16')} Отправить ответ</button><span class="xs muted">Нужно ${f.pass} из ${f.total} · попытка ${f.used + 1} из ${f.tries}</span>`;
+  const last = A.score ?? A.items?.filter(Boolean).length ?? f.best;
+  if (f.passed) return `<span class="badge ok">${I('check')} Тест сдан: ${f.best} из ${f.total}</span><span class="xs muted">Засчитана лучшая попытка</span>`;
+  if (f.out) return `<span class="badge bad">${I('alert')} ${f.best} из ${f.total} — нужно ${f.pass}</span><span class="xs muted">Попытки закончились. Обратитесь к преподавателю</span>`;
+  return `<span class="badge">Результат: ${last} из ${f.total}${f.used > 1 ? ` · лучший ${f.best}` : ''}</span><span class="xs muted">Нужно ${f.pass} · осталось ${f.left} ${plural(f.left, 'попытка', 'попытки', 'попыток')}</span><button class="btn primary sm" data-act="ex-retake">${I('refresh', 's16')} Пройти ещё раз</button>`;
+}
+// The same attempt the server would record (local mode only).
+function localFinalSubmit(ex, ctx, f, d) {
+  if (f.passed) throw new Error('Итоговый тест уже сдан');
+  if (f.left <= 0) throw new Error('Попытки закончились — обратитесь к преподавателю');
+  const prev = S.answers[exKey(ex, ctx)], items = T[ex.type].eval(ex, d), at = Date.now();
+  const score = items.filter(Boolean).length, best = Math.max(f.best, score), tries = f.used + 1, passed = best >= f.pass;
+  const finished = passed || tries >= f.tries;
+  return { final: true, v: JSON.parse(JSON.stringify(d)), at, attempts: [...(prev?.attempts || []), { score, total: items.length, at }],
+    best, total: items.length, score, tries, passed, ok: passed, finished, ...(finished ? { items } : {}) };
+}
+async function sendFinalTest(k) {
+  const { ex, ctx } = REG[k];
+  if (!LL_CLOUD) S = loadStore() || S;
+  const f = finalOf(ex, ctx);
+  if (!f || cloudSubmitting.has(k)) return;
+  if (!f.retake) { refreshEx(k); return; }
+  cloudSubmitting.add(k);
+  const button = document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ex-foot button`);
+  if (button) button.disabled = true;
+  try {
+    const payload = DR[k] || {};
+    const result = LL_CLOUD ? await Cloud.finalSubmit(ctx.cid, f.lid, ex.id, payload) : localFinalSubmit(ex, ctx, f, payload);
+    if (me()?.id !== ctx.who) return;
+    const { pass, allowed, ...stored } = result;
+    setA(k, ctx, stored);
+    delete DR[k]; delete RETAKE[k];
+    const now = finalOf(ex, ctx);
+    if (!LL_CLOUD && now && (now.passed || now.out)) {
+      const c = cls_(ctx.cid), title = lessonOf(f.lid)?.title || '';
+      notify(c?.teacherId, now.passed ? `${me().name} сдал(а) итоговый тест «${title}»: ${now.best} из ${now.total}` : `${me().name}: попытки итогового теста «${title}» закончились (${now.best} из ${now.total})`, `#/t/view/${ctx.cid}/${f.lid}`);
+      save();
+    }
+    refreshEx(k); afterAnswer(ctx);
+    const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
+    if (el) { el.classList.add(stored.passed ? 'flash-ok' : 'flash-bad'); setTimeout(() => el.classList.remove('flash-ok', 'flash-bad'), 900); }
+    toast(stored.passed ? `Тест сдан: ${stored.best} из ${stored.total}` : now?.out ? 'Попытки закончились — обратитесь к преподавателю' : `${stored.score} из ${stored.total}. Можно пройти ещё раз`, stored.passed ? 'ok' : '');
+    if (!LL_CLOUD && stored.passed) render();
+  } catch (error) { toast(LL_CLOUD ? cloudError(error) : error.message, 'err'); }
+  finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
+}
+/* ---------- Drag words into gaps: checked word by word ----------
+   A right word stays and locks; a wrong one goes back to the bank and lights a red dot.
+   After 3 wrong words the right one is put in ("показан ответ") and does not count.
+   In the cloud the server checks (the student never gets the answers); elsewhere the same rules run here. */
+const DGF = {};          // key -> { g, w }: the wrong word shown in its gap for a moment
+const dgBusy = new Set();
+const DG_MAX = 3;
+const dragLiveFor = r => !!r && r.ctx.mode !== 'view' && T[r.ex.type]?.instant;
+function dragTryLocal(ex, A, g, b) {
+  if (A && !A.partial) return A;
+  const bank = T.gap_drag.bank(ex), list = gapsOf(ex.data.text);
+  const placed = { ...(A?.v?.p || {}) };
+  const gaps = A?.gaps?.length === list.length ? A.gaps.map(x => ({ ...x })) : list.map(() => ({ err: 0, ok: false, shown: false }));
+  const gap = gaps[g]; if (!gap || gap.ok || gap.shown) return A;
+  if (Object.values(placed).map(Number).includes(b)) throw new Error('Это слово уже стоит в другом пропуске');
+  const expected = norm(list[g].raw.split('/')[0]);
+  const fits = bank.map((w, i) => norm(w) === expected ? i : -1).filter(i => i >= 0);
+  const right = fits.includes(b);
+  if (right) { placed[g] = b; gap.ok = true; }
+  else if (++gap.err >= DG_MAX) {
+    gap.shown = true;
+    const free = fits.find(i => !Object.values(placed).map(Number).includes(i));
+    if (free != null) placed[g] = free;
+  }
+  const out = { v: { p: placed }, gaps, at: Date.now() };
+  if (gaps.every(x => x.ok || x.shown)) { const items = gaps.map(x => !!x.ok); Object.assign(out, { items, tries: 1, ok: ok(items) }); }
+  else out.partial = true;
+  return { ...out, right, gap: g };
+}
+async function dragTry(k, g, b) {
+  const r = REG[k]; if (!r || dgBusy.has(k)) return;
+  const { ex, ctx } = r, d = DR[k] || {};
+  d.sel = null;
+  const A = getA(k, ctx);
+  if ((A && !A.partial) || A?.gaps?.[g]?.ok || A?.gaps?.[g]?.shown) { refreshEx(k); return; }
+  dgBusy.add(k);
+  try {
+    let res;
+    if (LL_CLOUD && ctx.mode === 'student') {
+      const lid = lessonLoc(ex.id)?.lid; if (!lid) return;
+      res = await Cloud.gapTry(ctx.cid, lid, ex.id, g, b);
+      if (me()?.id !== ctx.who) return;
+    } else {
+      if (ctx.mode === 'student') S = loadStore() || S;
+      res = dragTryLocal(ex, getA(k, ctx), g, b);
+    }
+    const { right, gap, ...stored } = res;
+    setA(k, ctx, stored);
+    if (right === false) {
+      DGF[k] = { g, w: b };
+      setTimeout(() => { if (DGF[k]?.g === g && DGF[k]?.w === b) { delete DGF[k]; refreshEx(k); } }, 750);
+    }
+    refreshEx(k);
+    if (!stored.partial) {
+      delete DR[k];
+      afterAnswer(ctx);
+      const n = stored.items?.filter(Boolean).length ?? 0, all = stored.items?.length ?? 0;
+      toast(stored.ok ? 'Отлично, всё верно' : `Верно ${n} из ${all}`, stored.ok ? 'ok' : '');
+    } else if (stored.gaps?.[g]?.shown) toast('Показан правильный ответ');
+  } catch (error) { toast(LL_CLOUD ? cloudError(error) : error.message, 'err'); }
+  finally { dgBusy.delete(k); }
+}
+/* Real dragging with a finger or a mouse (pointer events work on phones too).
+   A short press without moving stays a click: select the word, then tap a gap. */
+let dgDrag = null, dgClickBlockUntil = 0;
+document.addEventListener('click', event => {
+  if (Date.now() < dgClickBlockUntil && event.target.closest?.('.drag-bank, .drag-text')) { event.stopPropagation(); event.preventDefault(); }
+}, true);
+document.addEventListener('pointerdown', event => {
+  const chip = event.target.closest?.('.drag-bank [data-act="dg-chip"]');
+  if (!chip || event.button > 0 || !dragLiveFor(REG[kOf(chip)])) return;
+  dgDrag = { chip, k: kOf(chip), b: Number(chip.dataset.b), x: event.clientX, y: event.clientY, ghost: null, over: null, id: event.pointerId };
+});
+document.addEventListener('pointermove', event => {
+  if (!dgDrag || event.pointerId !== dgDrag.id) return;
+  if (!dgDrag.ghost) {
+    if (Math.hypot(event.clientX - dgDrag.x, event.clientY - dgDrag.y) < 6) return;
+    const r = dgDrag.chip.getBoundingClientRect();
+    dgDrag.ghost = dgDrag.chip.cloneNode(true);
+    dgDrag.ghost.classList.add('dg-ghost'); dgDrag.ghost.removeAttribute('data-act');
+    dgDrag.ghost.style.width = r.width + 'px'; dgDrag.ghost.style.height = r.height + 'px';
+    const cs = getComputedStyle(dgDrag.chip); dgDrag.ghost.style.fontSize = cs.fontSize; dgDrag.ghost.style.padding = cs.padding;
+    // Hold the card by the point where it was grabbed, not where the pointer is after the first move.
+    dgDrag.dx = dgDrag.x - r.left; dgDrag.dy = dgDrag.y - r.top;
+    document.body.appendChild(dgDrag.ghost);
+    dgDrag.chip.classList.add('dg-source');
+  }
+  event.preventDefault();
+  dgDrag.ghost.style.transform = `translate(${event.clientX - dgDrag.dx}px, ${event.clientY - dgDrag.dy}px)`;
+  const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-act="dg-gap"]:enabled');
+  const target = under && kOf(under) === dgDrag.k ? under : null;
+  if (target !== dgDrag.over) { dgDrag.over?.classList.remove('dg-over'); target?.classList.add('dg-over'); dgDrag.over = target; }
+}, { passive: false });
+function dgEnd(event, cancel) {
+  if (!dgDrag || event.pointerId !== dgDrag.id) return;
+  const { ghost, over, k, b, chip } = dgDrag; dgDrag = null;
+  if (!ghost) return;  // it was a click
+  ghost.remove(); chip.classList.remove('dg-source'); over?.classList.remove('dg-over');
+  // The click the browser may send right after a drag must not select a word.
+  dgClickBlockUntil = Date.now() + 250;
+  if (!cancel && over) dragTry(k, Number(over.dataset.g), b);
+}
+document.addEventListener('pointerup', event => dgEnd(event, false));
+document.addEventListener('pointercancel', event => dgEnd(event, true));
 function afterAnswer(ctx) {
   if (ctx.mode !== 'student') return;
   const p = $('#lesson-progress'); if (p && typeof lessonProgressHtml === 'function') p.outerHTML = lessonProgressHtml();
@@ -605,10 +804,17 @@ const EXACT = {
   'ex-check': el => {
     const k = kOf(el);
     const entry = REG[k];
-    if (entry && !getA(k, entry.ctx) && !hasAnswer(entry.ex, DR[k])) { toast('Сначала ответьте хотя бы на один вопрос'); return; }
+    if (entry && (!getA(k, entry.ctx) || RETAKE[k]) && !hasAnswer(entry.ex, DR[k])) { toast('Сначала ответьте хотя бы на один вопрос'); return; }
     if (REG[k]?.ctx.mode === 'student' && navigator.locks) {
       navigator.locks.request('levelline:auto-submission', () => checkEx(k));
     } else checkEx(k);
+  },
+  'ex-retake': el => {
+    const k = kOf(el), entry = REG[k]; if (!entry || !entry.ctx || !finalOf(entry.ex, entry.ctx)?.retake) return;
+    RETAKE[k] = true;
+    DR[k] = T[entry.ex.type].init ? T[entry.ex.type].init(entry.ex) : {};
+    refreshEx(k);
+    document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   },
   'ex-retry': el => { const k = kOf(el); if (T[REG[k]?.ex.type]?.review) { EDITING[k] = true; refreshEx(k); } },
   'ex-send': el => {
@@ -649,7 +855,12 @@ const EXACT = {
   'm-l': (el, event) => { const k = kOf(el), d = DR[k], i = +el.dataset.i; d.m ||= {}; if (d.m[i] != null) { delete d.m[i]; d.l = null; } else d.l = d.l === i ? null : i; refreshExerciseControl(k, event.detail === 0 && d.l != null ? '.m-r' : `.m-l[data-i="${i}"]`); },
   'm-r': el => { const k = kOf(el), d = DR[k], i = +el.dataset.i; d.m ||= {}; const li = Object.keys(d.m).find(x => Number(d.m[x]) === i); if (li != null) delete d.m[li]; if (d.l != null) { d.m[d.l] = i; d.l = null; } refreshExerciseControl(k, `.m-r[data-i="${i}"]`); },
   'dg-chip': el => { const k = kOf(el), d = DR[k], b = +el.dataset.b; d.sel = d.sel === b ? null : b; refreshExerciseControl(k, `[data-act="dg-chip"][data-b="${b}"]`); },
-  'dg-gap': el => { const k = kOf(el), d = DR[k], g = el.dataset.g; d.p ||= {}; if (d.sel != null) { for (const x in d.p) if (d.p[x] === d.sel) delete d.p[x]; d.p[g] = d.sel; d.sel = null; } else delete d.p[g]; refreshExerciseControl(k, `[data-act="dg-gap"][data-g="${g}"]`); },
+  'dg-gap': el => {
+    const k = kOf(el), d = DR[k], g = +el.dataset.g, r = REG[k];
+    if (dragLiveFor(r)) { if (d.sel != null) dragTry(k, g, d.sel); else toast('Сначала выберите слово'); return; }
+    d.p ||= {}; if (d.sel != null) { for (const x in d.p) if (d.p[x] === d.sel) delete d.p[x]; d.p[g] = d.sel; d.sel = null; } else delete d.p[g];
+    refreshExerciseControl(k, `[data-act="dg-gap"][data-g="${g}"]`);
+  },
   'os-add': el => { const k = kOf(el), d = DR[k], s = el.dataset.s; d.b ||= {}; (d.b[s] ||= []).push(+el.dataset.w); refreshEx(k); },
   'os-rm': el => { const k = kOf(el), d = DR[k], s = el.dataset.s; d.b[s].splice(+el.dataset.p, 1); refreshEx(k); },
   'us-add': el => { const k = kOf(el), d = DR[k], i = el.dataset.i; d.b ||= {}; const arr = d.b[i] ||= []; const free = arr.findIndex(x => x == null); if (free >= 0) arr[free] = +el.dataset.l; else arr.push(+el.dataset.l); refreshEx(k); },
@@ -725,7 +936,7 @@ window.addEventListener('scroll', scheduleGapMenuPosition, { capture: true, pass
 window.addEventListener('resize', scheduleGapMenuPosition, { passive: true });
 window.visualViewport?.addEventListener('resize', scheduleGapMenuPosition, { passive: true });
 document.addEventListener('keydown', event => {
-  const trigger = event.target.closest('.gap-trigger[popovertarget]');
+  const trigger = event.target.closest?.('.gap-trigger[popovertarget]');
   const menu = trigger ? document.getElementById(trigger.getAttribute('popovertarget')) : event.target.closest('.gap-menu');
   if (menu && event.key === 'Enter' && event.target.matches('.gap-choice')) {
     event.preventDefault();

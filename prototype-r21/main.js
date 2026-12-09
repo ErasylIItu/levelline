@@ -9,12 +9,15 @@ function route() {
   return { parts: p.split('/').filter(Boolean), q, path: p };
 }
 const NAV = {
-  teacher: [['#/t/home', 'dash', 'Кабинет', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'book', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], '-', ['#/settings', 'gear', 'Настройки', 'settings']],
-  student: [['#/s/home', 'dash', 'Кабинет', 's/home|s/lesson'], ['#/s/words', 'translate', 'Мои слова', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], '-', ['#/settings', 'gear', 'Настройки', 'settings']],
+  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
+  student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson|s/path'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
+// Bottom bar on phones: five items, the rest stay in the side menu.
+const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/materials', '#/s/words', '#/s/rating', '#/settings'] };
 function navCount(n) {
   const u = me();
-  if (u.role === 'teacher' && n[0] === '#/t/home') return pendingAnswers(u).length + coldWaiting(u);
+  if (u.role === 'teacher' && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
+  if (u.role === 'student' && n[0] === '#/s/messages') return unreadComments(u);
   if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
   return 0;
 }
@@ -33,21 +36,23 @@ function syncSidebar() {
   toggle.setAttribute('aria-label', expanded ? 'Свернуть меню' : 'Открыть меню');
 }
 compactMenu.addEventListener('change', syncSidebar);
+const SKYLINE = `<svg class="side-city" viewBox="0 0 256 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="#C9B6EC" opacity=".55"><rect x="0" y="118" width="26" height="92"/><rect x="40" y="92" width="28" height="118"/><rect x="80" y="66" width="26" height="144"/><rect x="150" y="104" width="22" height="106"/><rect x="186" y="128" width="24" height="82"/><rect x="214" y="62" width="22" height="148"/><rect x="236" y="108" width="20" height="102"/></g><g fill="#B99BE8" opacity=".75"><path d="M124 210V58l6-10V20l2-14 2 14v28l6 10v152z"/><rect x="104" y="118" width="18" height="92"/><rect x="176" y="150" width="30" height="60"/><rect x="12" y="150" width="22" height="60"/></g><path class="city-snow" fill="url(#city-snow)" d="M0 210V190 C8.0 179.5 32.0 176.4 40.0 188.5 C51.1 179.8 84.6 179.4 95.7 186.7 C104.9 177.3 132.6 179.6 141.8 187.2 C157.6 178.5 204.9 179.8 220.7 187.8 C227.7 176.6 248.9 179.6 256.0 190.0 V210Z"/><defs><linearGradient id="city-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E4E7F8"/></linearGradient></defs></svg>`;
 function shell(content, opts = {}) {
   const u = me(), r = route(), path = r.parts.join('/');
   const unread = (S.notifications[u.id] || []).filter(n => !n.read).length;
-  const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-  const nav = NAV[u.role].map(n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = n[3].split('|').some(p => path.startsWith(p)); const cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых">${cnt}</span>` : ''}</a>`; }).join('');
+  const isOn = n => n[3].split('|').some(p => path.startsWith(p));
+  const item = n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = isOn(n), cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых">${cnt}</span>` : ''}</a>`; };
   const expanded = sidebarExpanded();
-  return `<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button>${logo()}<span class="grow"></span>
-    <span class="top-role">${u.role === 'teacher' ? 'Кабинет учителя' : 'Кабинет ученика'}</span>
-    <button class="btn icon ghost" data-act="theme-cycle" aria-label="${dark ? 'Светлая тема' : 'Тёмная тема'}" title="${dark ? 'Светлая тема' : 'Тёмная тема'}">${I(dark ? 'sun' : 'moon')}</button>
-    <button class="btn icon ghost" data-act="bell" aria-label="Уведомления${unread ? `, новых: ${unread}` : ''}" title="Уведомления" style="position:relative">${I('bell')}${unread ? `<span style="position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--rose);box-shadow:0 0 0 2px var(--surface)"></span>` : ''}</button>
-    <a href="#/settings" aria-label="Профиль" title="${esc(u.name)}" style="margin-left:4px">${avatar(u, 'sm')}</a></header>
+  const first = esc(u.name.split(' ')[0] || u.name);
+  const bottom = BOTTOM[u.role].map(h => NAV[u.role].find(n => n !== '-' && n[0] === h)).filter(Boolean);
+  return `<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button><span class="top-logo">${logo()}</span>
+    <div class="top-search search"><label class="sr" for="top-q">Поиск</label>${I('search')}<input class="input" id="top-q" type="search" autocomplete="off" placeholder="${u.role === 'teacher' ? 'Поиск классов, учеников, уроков…' : 'Поиск уроков, слов, материалов…'}" aria-controls="top-results" aria-expanded="false"><div class="top-results" id="top-results" role="listbox" hidden></div></div><span class="grow"></span>
+    <button class="btn icon ghost top-bell" data-act="bell" aria-label="Уведомления${unread ? `, новых: ${unread}` : ''}" title="Уведомления">${I('bell', 's24')}${unread ? '<span class="dot" aria-hidden="true"></span>' : ''}</button>
+    <button type="button" class="top-me" data-act="me-menu" aria-haspopup="menu" aria-label="Профиль: ${esc(u.name)}">${avatar(u)}<span class="top-me-text"><b>${first}</b><span>${u.role === 'teacher' ? 'Teacher' : 'Student'}</span></span>${I('down', 's16')}</button></header>
   <div class="scrim" data-act="menu"></div>
-  <aside class="side" id="main-sidebar" aria-label="Главное меню" ${expanded ? '' : 'inert'}><div class="side-label">${u.role === 'teacher' ? 'Преподавание' : 'Обучение'}</div>${nav}<div class="side-foot"><div class="me-card">${avatar(u)}<div class="grow" style="min-width:0"><div class="b small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</div><div class="xs muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.email)}</div></div><button class="btn icon sm ghost" data-act="logout" aria-label="Выйти" title="Выйти">${I('logout')}</button></div></div></aside>
+  <aside class="side" id="main-sidebar" aria-label="Главное меню" ${expanded ? '' : 'inert'}><div class="side-logo">${logo()}</div><nav class="side-nav">${NAV[u.role].map(item).join('')}</nav>${SKYLINE}</aside>
   <main class="main" id="main"><div class="page ${opts.wide ? 'wide' : ''}">${content}</div></main>
-  <nav class="bottom-nav" aria-label="Нижнее меню">${NAV[u.role].filter(n => n !== '-').map(n => { const on = n[3].split('|').some(p => path.startsWith(p)); const cnt = navCount(n); return `<a class="${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`; }).join('')}</nav>`;
+  <nav class="bottom-nav" aria-label="Нижнее меню">${bottom.map(n => { const on = isOn(n), cnt = navCount(n); return `<a class="${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}><span class="bn-ic">${I(n[1], 's24')}${cnt ? `<span class="count">${cnt}</span>` : ''}</span><span>${n[2]}</span></a>`; }).join('')}</nav>`;
 }
 
 /* ---------- auth pages ---------- */
@@ -318,7 +323,7 @@ function render() {
   if ((p[0] === 't' && u.role !== 'teacher') || (p[0] === 's' && u.role !== 'student')) { location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; return; }
   let html = '', after = null, full = false, wide = false, title = '';
   const k = p.join('/');
-  if (k === 't/home') { html = viewTHome(r.q); title = 'Кабинет'; }
+  if (k === 't/home') { html = viewTHome(r.q); title = 'Главная'; }
   else if (k === 't/classes') { html = viewClasses(); after = classAfter; title = 'Классы'; }
   else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = cls_(p[2])?.title; }
   else if (k === 't/students') { html = viewStudents(); title = 'Ученики'; }
@@ -328,18 +333,54 @@ function render() {
   else if (p[0] === 't' && p[1] === 'templates') { html = templatePicker(p[2], p[3]); full = true; after = templateAfter; title = 'Новое упражнение'; }
   else if (p[0] === 't' && (p[1] === 'ex' || p[1] === 'exedit')) { html = viewExEditor(p); full = true; after = exEditorAfter; title = 'Упражнение'; }
   else if (p[0] === 't' && p[1] === 'view') { html = viewTClassLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
-  else if (k === 's/home') { html = viewSHome(); title = 'Кабинет'; }
+  else if (k === 't/rating' || k === 's/rating') { html = viewRating(r.q); after = ratingAfter; title = 'Рейтинг'; }
+  else if (k === 't/messages') { html = viewTHome({ ...r.q, tab: 'answers' }, true); title = 'Сообщения'; }
+  else if (k === 's/messages') { html = viewSMessages(); after = messagesAfter; title = 'Сообщения'; }
+  else if (k === 's/materials') { html = viewSMaterials(r.q); title = 'Материалы'; }
+  else if (k === 's/home') { html = viewSHome(); title = 'Главная'; }
   else if (p[0] === 's' && p[1] === 'lesson') { html = viewSLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
+  else if (p[0] === 's' && p[1] === 'path') { html = viewSPath(p[2]); title = 'Мой путь'; }
   else if (k === 's/words') { html = viewWords(); after = wordsAfter; title = 'Мои слова'; }
   else if (k === 's/games') { html = viewGames(); after = gamesAfter; wide = true; title = 'Игры'; }
-  else if (k === 'settings') { html = viewSettings(); after = settingsAfter; title = 'Настройки'; }
-  else html = emptyBox('inbox', 'Страница не найдена', 'Проверьте адрес или вернитесь в кабинет.', `<a class="btn primary mt" href="#/">В кабинет</a>`);
+  else if (k === 'settings') { html = viewSettings(); after = settingsAfter; title = 'Профиль'; }
+  else html = emptyBox('inbox', 'Страница не найдена', 'Проверьте адрес или вернитесь в кабинет.', `<a class="btn primary mt" href="#/">На главную</a>`);
   document.title = (title ? title + ' · ' : '') + 'Level Line';
   document.body.classList.toggle('full', full);
   app.innerHTML = full ? html : shell(html, { wide });
   after && after();
+  if (!full) { searchAfter(); mountFlags(); }
+  mountSnow();
   const pageKey = r.q.s == null ? r.path : `${r.path}?s=${r.q.s}`;
   if (pageKey !== lastPath) { window.scrollTo(0, 0); lastPath = pageKey; app.classList.add('enter'); clearTimeout(render._t); render._t = setTimeout(() => app.classList.remove('enter'), 700); }
+}
+
+/* ---------- search in the top bar: lessons, words and materials for a student; classes, students and lessons for a teacher ---------- */
+function searchItems(q) {
+  const u = me(), n = norm(q), hit = text => norm(text || '').includes(n), out = [];
+  if (!n) return out;
+  if (u.role === 'student') {
+    for (const c of myClasses(u)) for (const cl of c.lessons) if (lessonOpenFor(c, cl, u.id) && hit(lessonTitle(cl))) out.push(['bookOpen', lessonTitle(cl), c.title, `#/s/lesson/${c.id}/${cl.id}`]);
+    for (const c of myClasses(u)) if (hit(c.title)) out.push(['folder', c.title, 'Материалы класса', `#/s/materials?c=${c.id}`]);
+    for (const w of S.words[u.id] || []) if (hit(w.term) || hit(w.tr)) out.push(['dict', w.term, w.tr || 'Словарь', '#/s/words']);
+  } else {
+    for (const c of myClasses(u)) if (hit(c.title)) out.push(['cap', c.title, 'Класс', `#/t/class/${c.id}`]);
+    for (const id of [...new Set(myClasses(u).flatMap(c => c.students))]) { const st = userById(id); if (st && (hit(st.name) || hit(st.email))) out.push(['user', st.name, 'Ученик', '#/t/students']); }
+    for (const m of S.materials.filter(m => m.ownerId === u.id)) { if (hit(m.title)) out.push(['folder', m.title, 'Материал', `#/t/material/${m.id}`]); for (const lid of m.lessons) { const l = lessonOf(lid); if (l && hit(l.title)) out.push(['bookOpen', l.title, m.title, `#/t/lesson/${lid}`]); } }
+  }
+  return out.slice(0, 8);
+}
+function searchAfter() {
+  const input = $('#top-q'), box = $('#top-results');
+  if (!input || !box) return;
+  const show = () => {
+    const list = searchItems(input.value);
+    box.hidden = !input.value.trim();
+    input.setAttribute('aria-expanded', String(!box.hidden));
+    box.innerHTML = list.length ? list.map(([ic, title, sub, href]) => `<a href="${href}" role="option">${I(ic, 's16')}<span class="grow"><span class="b">${esc(title)}</span><span class="xs muted">${esc(sub)}</span></span></a>`).join('') : '<p class="small muted">Ничего не найдено</p>';
+  };
+  input.oninput = show;
+  input.onkeydown = e => { if (e.key === 'Enter') { const first = box.querySelector('a'); if (first) location.hash = first.getAttribute('href'); } if (e.key === 'Escape') { input.value = ''; show(); } };
+  input.onblur = () => setTimeout(() => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); }, 150);
 }
 
 /* ---------- notifications ---------- */
@@ -351,7 +392,7 @@ function bellMenu(btn) {
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + 'px'; m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
   m.onclick = e => { if (e.target.closest('#nt-all')) { list.forEach(n => n.read = true); save(); closeMenu(); render(); return; } const b = e.target.closest('[data-n]'); if (!b) return; const n = list.find(x => x.id === b.dataset.n); n.read = true; save(); closeMenu(); if (n.link && location.hash !== n.link) location.hash = n.link; else render(); };
-  setTimeout(() => document.addEventListener('click', closeMenuOutside, { once: true }), 0);
+  watchMenu(btn);
 }
 
 /* ---------- main actions ---------- */
@@ -378,13 +419,18 @@ const MAINACT = {
     }
     if (LL_CLOUD && key === 'role') $('#registration-role-hint').textContent = registrationRoleHint();
   },
-  'theme': el => { setTheme(el.dataset.t); render(); },
-  'theme-cycle': () => { const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches); setTheme(dark ? 'light' : 'dark'); render(); },
   'bell': el => bellMenu(el),
+  'me-menu': el => {
+    if ($('#ctx-menu')) { closeMenu(); return; }
+    const u = me(), m = document.createElement('div'); m.className = 'menu'; m.id = 'ctx-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = `<div class="menu-who">${avatar(u)}<div class="grow" style="min-width:0"><div class="b small">${esc(u.name)}</div><div class="xs muted" style="overflow:hidden;text-overflow:ellipsis">${esc(u.email)}</div></div></div><hr><a href="#/settings" role="menuitem">${I('user', 's16')} Профиль</a><button data-act="logout" role="menuitem">${I('logout', 's16')} Выйти</button>`;
+    document.body.appendChild(m);
+    const r = el.getBoundingClientRect(); m.style.top = r.bottom + 6 + 'px'; m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+    watchMenu(el);
+  },
   'toc-toggle': el => { if (innerWidth <= 1040) el.setAttribute('aria-expanded', String(el.closest('.toc').classList.toggle('open'))); },
   'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
-function setTheme(t) { if (t === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('levelline:theme'); } else { document.documentElement.dataset.theme = t; localStorage.setItem('levelline:theme', t); } }
 
 const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, TACT, SACT, MAINACT];
 document.addEventListener('click', e => {
@@ -432,7 +478,7 @@ window.addEventListener('beforeunload', e => {
 
 /* ---------- boot ---------- */
 (async function boot() {
-  const t = localStorage.getItem('levelline:theme'); if (t) document.documentElement.dataset.theme = t;
+  localStorage.removeItem('levelline:theme');
   if (LL_CLOUD) {
     S = cloudBlank();
     $('#app').innerHTML = '<main class="page boot-wait" style="max-width:520px;margin:18vh auto;text-align:center"><span class="spinner" style="display:inline-block;width:28px;height:28px"></span><p class="mt">Подключаем Level Line…</p><p class="small muted mt-s" id="boot-slow" hidden>Соединение медленное. Подождите ещё немного или <a href="./" id="boot-reload">обновите страницу</a>.</p></main>';
