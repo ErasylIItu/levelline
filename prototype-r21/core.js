@@ -10,6 +10,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = (p = '') => p + Math.random().toString(36).slice(2, 9);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim();
+// Typed answers: case, spaces, a final dot and apostrophes do not matter ("doesnt like" = "doesn't like"). Same rule on the server.
+const loose = s => norm(s).replace(/'/g, '');
 const hashStr = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function shuffle(arr, seed, avoidSame = true) {
   const a = arr.map((v, i) => ({ v, i, k: hashStr(seed + '|' + i + '|' + JSON.stringify(v)) }));

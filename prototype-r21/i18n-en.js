@@ -1432,3 +1432,37 @@ L10N.en = {
  "…или ссылка на аудио": "…or a link to audio"
 };
 L10N_PL.en = {"вопрос": "question|questions", "вопроса": "question|questions", "день": "day|days", "задание": "task|tasks", "задания": "task|tasks", "новый ответ": "new answer|new answers", "остался": "left", "ответ": "answer|answers", "показан": "shown", "попытка": "attempt|attempts", "пропуск": "gap|gaps", "раз": "time|times", "секция": "section|sections", "слово готово": "word ready|words ready", "слово": "word|words", "упражнение": "exercise|exercises", "урок": "lesson|lessons", "урока": "lesson|lessons", "ученик": "student|students"};
+/* r29 additions */
+Object.assign(L10N.en, {
+ "только что": "just now",
+ "{} мин назад": "{} min ago",
+ "{} ч назад": "{} h ago",
+ "Лучшая попытка: {} из {}": "Best attempt: {} of {}",
+ "Все ученики": "All students",
+ "Итоговый тест: ещё не сдан": "Final test: not passed yet",
+ "Итоговый тест: {} из {}": "Final test: {} of {}",
+ "Весь урок": "Whole lesson",
+ "Завершено уроков: {}": "Lessons finished: {}",
+ "{} · {} из {} заданий · урок завершён": "{} · {} of {} tasks · lesson finished",
+ "Ученик не найден": "Student not found",
+ "Возможно, его убрали из класса.": "They may have been removed from the class.",
+ "Новых ответов в этом уроке нет.": "No new answers in this lesson.",
+ "Откройте «Все ответы», чтобы посмотреть остальные.": "Open “All answers” to see the rest.",
+ "Ответы появятся, как только ученик их отправит.": "Answers appear as soon as the student sends them.",
+ "Эссе": "Essay",
+ "Тест": "Test",
+ "Аудио": "Audio",
+ "Видео": "Video",
+ "Викторина": "Quiz",
+ "Навигация": "Navigation",
+ "{} с": "{} s",
+ "{}% урока": "{}% of the lesson",
+ "Пропуск {}: показан ответ {}, ошибок {} из 3": "Gap {}: answer shown {}, mistakes {} of 3",
+ "Пропуск {}, ошибок {} из 3": "Gap {}, mistakes {} of 3",
+ "Пропуск {}: {}, ошибок {} из 3": "Gap {}: {}, mistakes {} of 3",
+ "Выберите слово для каждого пропуска. На каждый пропуск 3 попытки.": "Choose a word for each gap. You have 3 attempts per gap.",
+ "Впишите слово и нажмите Enter. На каждый пропуск 3 попытки.": "Type the word and press Enter. You have 3 attempts per gap.",
+ "Перетащите слово в колонку или нажмите слово, затем колонку.": "Drag a word into a column, or tap the word and then the column.",
+ "Перетащите строку на нужное место или используйте стрелки.": "Drag a line to its place or use the arrows.",
+ "Удерживайте строку и перетащите её или используйте стрелки.": "Hold a line and drag it, or use the arrows."
+});

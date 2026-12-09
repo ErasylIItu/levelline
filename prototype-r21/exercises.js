@@ -54,34 +54,66 @@ T.words = {
   read: f => ({ items: lines(f.lines.value).map(splitPair).map(([a, b]) => [a, b || autoTranslate(a)]) }),
 };
 
+/* Gap exercises checked gap by gap (choose a word / type a word / drag a word): 3 attempts per gap.
+   Old answers sent all at once keep the old look. */
+const gapLive = st => st.A ? !!st.A.gaps : st.ctx.mode !== 'view';
+const gapDots = g => { const err = Math.min(g.err || 0, DG_MAX); return `<span class="dg-dots" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n < err ? 'bad' : n === err && g.ok ? 'ok' : ''}"></i>`).join('')}</span>`; };
+const gapHint = p => p.hint ? `<span class="gap-hint">(${esc(p.hint)})</span>` : '';
+const gapWidth = (p, value) => Math.max(5, (p.raw.split('/')[0] || '').length + 2, String(value || '').length + 2);
+
 T.gap_input = {
-  label: 'Впиши слово в пропуск', icon: 'textCursor', auto: true,
+  label: 'Впиши слово в пропуск', icon: 'textCursor', auto: true, instant: true,
   def: () => ({ text: 'I [am] Tom. You [are/\'re](be) my friend.' }),
-  render: (ex, st) => `<div class="gap-text">${parseGaps(ex.data.text).map(p => p.t === 'txt' ? txt(p.v) :
-    `<input class="gap ${cls(st.res, p.i)}" data-gi="${p.i}" value="${esc(st.d.g?.[p.i] || '')}" ${st.inter ? '' : 'disabled'} placeholder="${esc(p.hint)}" aria-label="Пропуск ${p.i + 1}" size="${Math.max(5, (p.raw.split('/')[0] || '').length + 2)}" autocomplete="off" spellcheck="false">${st.reveal && (!st.res || !st.res[p.i]) && p.raw.trim() ? `<span class="right-ans">${esc(p.raw.split('/')[0])}</span>` : ''}`).join('')}</div>`,
-  eval: (ex, d) => gapsOf(ex.data.text).map(g => { const v = norm(d.g?.[g.i]); if (!g.raw.trim()) return !!v; return g.raw.split('/').map(norm).includes(v); }),
+  render: (ex, st) => {
+    const live = gapLive(st), gaps = st.A?.gaps || [], vals = st.A?.v?.g || {}, flash = GTF[st.k];
+    const body = parseGaps(ex.data.text).map(p => {
+      if (p.t === 'txt') return txt(p.v);
+      if (!live) {
+        const value = st.d.g?.[p.i] || '';
+        return `<input class="gap ${cls(st.res, p.i)}" data-gi="${p.i}" value="${esc(value)}" ${st.inter ? '' : 'disabled'} aria-label="Пропуск ${p.i + 1}" size="${gapWidth(p, value)}" autocomplete="off" spellcheck="false">${gapHint(p)}${st.reveal && (!st.res || !st.res[p.i]) && p.raw.trim() ? `<span class="right-ans">${esc(p.raw.split('/')[0])}</span>` : ''}`;
+      }
+      const g = gaps[p.i] || {}, done = g.ok || g.shown;
+      const value = done ? (vals[p.i] ?? '') : (st.d.g?.[p.i] || '');
+      const state = g.shown ? 'shown' : g.ok ? 'ok' : flash?.g === p.i ? 'bad' : '';
+      const label = `Пропуск ${p.i + 1}${g.shown ? `: показан ответ ${value}` : ''}${g.err ? `, ошибок ${g.err} из 3` : ''}`;
+      return `<span class="dg-slot"><input class="gap ${state}" data-gi="${p.i}" data-live="1" value="${esc(value)}" ${st.inter && !done ? '' : 'disabled'} aria-label="${esc(label)}" size="${gapWidth(p, value)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" ${g.shown ? 'title="Показан правильный ответ"' : ''}>${gapDots(g)}</span>${gapHint(p)}`;
+    }).join('');
+    return `${live && st.inter ? '<p class="hint drag-hint">Впишите слово и нажмите Enter. На каждый пропуск 3 попытки.</p>' : ''}<div class="gap-text ${live ? 'is-live' : ''}">${body}</div>`;
+  },
+  eval: (ex, d) => gapsOf(ex.data.text).map(g => { const v = loose(d.g?.[g.i]); if (!g.raw.trim()) return !!v; return g.raw.split('/').map(loose).includes(v); }),
+  answers: (ex, i) => { const raw = gapsOf(ex.data.text)[i].raw; return { list: raw.split('/'), free: !raw.trim(), show: raw.split('/')[0].trim() }; },
   editor: ex => `<label class="label">Текст с пропусками</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Ответ в квадратных скобках: <span class="syntax">[ответ]</span> · варианты <span class="syntax">[ответ/ещё ответ]</span> · подсказка <span class="syntax">[ответ](подсказка)</span> · свободный ответ <span class="syntax">[]</span> <b id="gap-count"></b></div>`,
   read: f => ({ text: f.text.value }),
 };
 
 T.gap_select = {
-  label: 'Выбери слово для пропуска', icon: 'chevSquare', auto: true,
+  label: 'Выбери слово для пропуска', icon: 'chevSquare', auto: true, instant: true,
   def: () => ({ text: 'You [is/are*/am] amazing.' }),
-  render: (ex, st) => `<div class="gap-text">${parseGaps(ex.data.text).map(p => {
-    if (p.t === 'txt') return txt(p.v);
-    const selected = st.d.g?.[p.i] || '';
-    const id = `gap-options-${st.k}-${p.i}`;
-    const options = selOpts(p.raw);
-    const menuItems = shuffle(options, ex.id + p.i, false).map(index => {
-      const word = options[index].t;
-      const chosen = selected === word;
-      return `<button type="button" class="gap-choice" data-act="gap-choice" data-gap="${p.i}" data-word="${esc(word)}" aria-pressed="${chosen}"><span>${esc(word)}</span>${chosen ? I('check', 's16') : ''}</button>`;
+  render: (ex, st) => {
+    const live = gapLive(st), gaps = st.A?.gaps || [], vals = st.A?.v?.g || {}, flash = GTF[st.k];
+    const body = parseGaps(ex.data.text).map(p => {
+      if (p.t === 'txt') return txt(p.v);
+      const g = gaps[p.i] || {}, done = live && (g.ok || g.shown);
+      const wrong = live && flash?.g === p.i ? flash.v : null;
+      const selected = wrong ?? (live ? (done ? vals[p.i] ?? '' : '') : st.d.g?.[p.i] || '');
+      const open = st.inter && !done;
+      const id = `gap-options-${st.k}-${p.i}`;
+      const options = selOpts(p.raw);
+      const menuItems = shuffle(options, ex.id + p.i, false).map(index => {
+        const word = options[index].t, chosen = !live && selected === word;
+        return `<button type="button" class="gap-choice" data-act="gap-choice" data-gap="${p.i}" data-word="${esc(word)}" aria-pressed="${chosen}"><span>${esc(word)}</span>${chosen ? I('check', 's16') : ''}</button>`;
+      }).join('');
+      const menu = open ? `<span class="gap-menu" id="${esc(id)}" popover="auto" role="group" aria-label="Варианты для пропуска ${p.i + 1}">${menuItems}${!live && selected ? `<button type="button" class="gap-choice gap-clear" data-act="gap-choice" data-gap="${p.i}" data-word="">${I('x', 's16')} Сбросить выбор</button>` : ''}</span>` : '';
+      const answer = !live && st.reveal && !st.res?.[p.i] ? `<span class="right-ans">${esc(selCorrect(p.raw))}</span>` : '';
+      const state = live ? (wrong != null ? 'bad' : g.shown ? 'shown' : g.ok ? 'ok' : '') : cls(st.res, p.i);
+      const icon = open ? I('down', 's16') : live ? (g.ok ? I('check', 's16') : '') : st.res ? I(st.res[p.i] ? 'check' : 'x', 's16') : '';
+      const trigger = `<button type="button" class="gap-trigger ${state} ${selected ? 'is-filled' : 'is-empty'}" data-gap-trigger="${p.i}" ${open ? `popovertarget="${esc(id)}"` : 'disabled'} aria-label="Пропуск ${p.i + 1}${selected ? ': ' + esc(selected) : ''}${g.err ? `, ошибок ${g.err} из 3` : ''}" ${g.shown ? 'title="Показан правильный ответ"' : ''}><span>${esc(selected)}</span>${icon}</button>`;
+      return live ? `<span class="dg-slot"><span class="gap-picker">${trigger}${menu}</span>${gapDots(g)}</span>` : `<span class="gap-picker">${trigger}${menu}</span>${answer}`;
     }).join('');
-    const menu = st.inter ? `<span class="gap-menu" id="${esc(id)}" popover="auto" role="group" aria-label="Варианты для пропуска ${p.i + 1}">${menuItems}${selected ? `<button type="button" class="gap-choice gap-clear" data-act="gap-choice" data-gap="${p.i}" data-word="">${I('x', 's16')} Сбросить выбор</button>` : ''}</span>` : '';
-    const answer = st.reveal && !st.res?.[p.i] ? `<span class="right-ans">${esc(selCorrect(p.raw))}</span>` : '';
-    return `<span class="gap-picker"><button type="button" class="gap-trigger ${cls(st.res, p.i)} ${selected ? 'is-filled' : ''}" data-gap-trigger="${p.i}" ${st.inter ? `popovertarget="${esc(id)}"` : 'disabled'} aria-label="Пропуск ${p.i + 1}: ${esc(selected || 'выберите слово')}"><span>${esc(selected || 'Выбрать')}</span>${st.inter ? I('down', 's16') : st.res ? I(st.res[p.i] ? 'check' : 'x', 's16') : ''}</button>${menu}</span>${answer}`;
-  }).join('')}</div>`,
-  eval: (ex, d) => gapsOf(ex.data.text).map(g => !!d.g?.[g.i] && norm(d.g[g.i]) === norm(selCorrect(g.raw))),
+    return `${live && st.inter ? '<p class="hint drag-hint">Выберите слово для каждого пропуска. На каждый пропуск 3 попытки.</p>' : ''}<div class="gap-text ${live ? 'is-live' : ''}">${body}</div>`;
+  },
+  eval: (ex, d) => gapsOf(ex.data.text).map(g => !!d.g?.[g.i] && loose(d.g[g.i]) === loose(selCorrect(g.raw))),
+  answers: (ex, i) => { const raw = gapsOf(ex.data.text)[i].raw; return { list: [selCorrect(raw)], free: false, show: selCorrect(raw) }; },
   editor: ex => `<label class="label">Текст с вариантами</label><textarea class="input" name="text" rows="5">${esc(ex.data.text)}</textarea><div class="hint">Варианты через слэш, верный — со звёздочкой: <span class="syntax">[вариант/верный*/вариант]</span> <b id="gap-count"></b></div>`,
   read: f => ({ text: f.text.value }),
 };
@@ -216,10 +248,10 @@ T.order_text = {
     const rows = order.map((li, k) => {
       const result = cls(st.res, k);
       const tools = st.inter ? `<div class="order-tools"><button data-act="ot-up" data-k="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Поднять строку ${k + 1}">${I('up', 's16')}</button><button data-act="ot-down" data-k="${k}" ${k === order.length - 1 ? 'disabled' : ''} aria-label="Опустить строку ${k + 1}">${I('down', 's16')}</button></div>` : '';
-      return `<li class="otl ${result}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter ? '<span class="order-grip" draggable="true" aria-hidden="true"></span>' : ''}${tools}</li>`;
+      return `<li class="otl ${result}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'ok' ? 'check' : 'x', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter ? '<span class="order-grip" aria-hidden="true"></span>' : ''}${tools}</li>`;
     }).join('');
     const solution = st.reveal && (!st.res || !ok(st.res)) ? `<div class="order-solution"><span>Правильный порядок</span><ol>${ex.data.lines.map(line => `<li>${esc(line)}</li>`).join('')}</ol></div>` : '';
-    return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строки за ручку или используйте стрелки.</span><span class="order-touch-guide">Меняйте порядок строк стрелками.</span></p>' : ''}<ol class="order-list" aria-label="Строки упражнения">${rows}</ol>${solution}`;
+    return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строку на нужное место или используйте стрелки.</span><span class="order-touch-guide">Удерживайте строку и перетащите её или используйте стрелки.</span></p>' : ''}<ol class="order-list ${st.inter ? 'is-sortable' : ''}" aria-label="Строки упражнения">${rows}</ol>${solution}`;
   },
   eval: (ex, d) => (d.o || []).map((li, k) => li === k),
   editor: ex => `<label class="label">Строки в правильном порядке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.lines.join('\n'))}</textarea><div class="hint">Каждая строка — отдельный кусок. Ученик получит их перемешанными.</div>`,
@@ -247,8 +279,8 @@ T.columns = {
   render: (ex, st) => {
     const W = T.columns.all(ex), order = shuffle(W, ex.id), a = st.d.a || {};
     const chip = wi => `<button class="chip-w ${st.d.sel === wi ? 'sel' : ''} ${st.res ? (st.res[wi] ? 'ok' : 'bad') : ''}" data-act="col-w" data-w="${wi}" ${st.inter ? '' : 'disabled'}>${esc(W[wi].w)}</button>`;
-    return `${st.inter ? `<div class="bank">${order.filter(wi => a[wi] == null).map(chip).join('') || '<span class="faint small">Все слова разложены</span>'}</div><p class="hint mb">Нажмите слово, затем колонку.</p>` : ''}
-    <div class="cols">${ex.data.cols.map((c, ci) => `<div class="colbox" data-act="col-c" data-c="${ci}" role="button" tabindex="0" aria-label="Колонка ${esc(c.name)}"><h5>${esc(c.name)}</h5>${order.filter(wi => a[wi] == ci).map(chip).join('')}${st.reveal ? `<div class="right-ans" style="margin:0">${c.words.map(esc).join(', ')}</div>` : ''}</div>`).join('')}</div>`;
+    return `${st.inter ? `<div class="bank col-bank">${order.filter(wi => a[wi] == null).map(chip).join('') || '<span class="faint small">Все слова разложены</span>'}</div><p class="hint mb">Перетащите слово в колонку или нажмите слово, затем колонку.</p>` : ''}
+    <div class="cols ${st.inter ? 'is-sortable' : ''}">${ex.data.cols.map((c, ci) => `<div class="colbox" data-act="col-c" data-c="${ci}" role="button" tabindex="0" aria-label="Колонка ${esc(c.name)}"><h5>${esc(c.name)}</h5>${order.filter(wi => a[wi] == ci).map(chip).join('')}${st.reveal ? `<div class="right-ans" style="margin:0">${c.words.map(esc).join(', ')}</div>` : ''}</div>`).join('')}</div>`;
   },
   eval: (ex, d) => T.columns.all(ex).map((x, wi) => d.a?.[wi] != null && +d.a[wi] === x.ci),
   editor: ex => `<label class="label">Колонки — по одной в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.cols.map(c => `${c.name}: ${c.words.join(', ')}`).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">Колонка: слово, слово, слово</span>.</div>`,
@@ -653,6 +685,84 @@ async function dragTry(k, g, b) {
   } catch (error) { toast(LL_CLOUD ? cloudError(error) : error.message, 'err'); }
   finally { dgBusy.delete(k); }
 }
+/* Choose-a-word and type-a-word gaps: the same rules as drag words, but the answer is text. */
+const GTF = {};          // key -> { g, v }: the wrong value shown in its gap for a moment
+function textTryLocal(ex, A, g, value) {
+  if (A && !A.partial) return A;
+  const list = gapsOf(ex.data.text);
+  const vals = { ...(A?.v?.g || {}) };
+  const gaps = A?.gaps?.length === list.length ? A.gaps.map(x => ({ ...x })) : list.map(() => ({ err: 0, ok: false, shown: false }));
+  const gap = gaps[g]; if (!gap || gap.ok || gap.shown) return A;
+  const key = T[ex.type].answers(ex, g);
+  const right = key.free ? !!norm(value) : key.list.some(e => loose(e) === loose(value));
+  // A right answer is shown as the teacher wrote it ("doesnt like" becomes "doesn't like").
+  if (right) { vals[g] = !key.free && loose(key.show) === loose(value) ? key.show : String(value).trim(); gap.ok = true; }
+  else if (++gap.err >= DG_MAX) { gap.shown = true; vals[g] = key.show; }
+  const out = { v: { g: vals }, gaps, at: Date.now() };
+  if (gaps.every(x => x.ok || x.shown)) { const items = gaps.map(x => !!x.ok); Object.assign(out, { items, tries: 1, ok: ok(items) }); }
+  else out.partial = true;
+  return { ...out, right, gap: g };
+}
+async function textTry(k, g, value) {
+  const r = REG[k]; if (!r || dgBusy.has(k) || !norm(value)) return;
+  const { ex, ctx } = r;
+  const A = getA(k, ctx);
+  if ((A && !A.partial) || A?.gaps?.[g]?.ok || A?.gaps?.[g]?.shown) { refreshEx(k); return; }
+  dgBusy.add(k);
+  try {
+    let res;
+    if (LL_CLOUD && ctx.mode === 'student') {
+      const lid = lessonLoc(ex.id)?.lid; if (!lid) return;
+      res = await Cloud.gapTextTry(ctx.cid, lid, ex.id, g, String(value).trim());
+      if (me()?.id !== ctx.who) return;
+    } else {
+      if (ctx.mode === 'student') S = loadStore() || S;
+      res = textTryLocal(ex, getA(k, ctx), g, value);
+    }
+    const { right, gap, ...stored } = res;
+    setA(k, ctx, stored);
+    const d = DR[k] ||= {};
+    if (right === false && ex.type === 'gap_select') {
+      GTF[k] = { g, v: value };
+      setTimeout(() => { if (GTF[k]?.g === g && GTF[k]?.v === value) { delete GTF[k]; refreshEx(k); } }, 750);
+    } else if (right === false) {
+      // A typed word stays in the field, red, so the student can fix it.
+      GTF[k] = { g };
+    } else if (GTF[k]?.g === g) delete GTF[k];
+    if (stored.gaps?.[g]?.ok || stored.gaps?.[g]?.shown) { if (d.g) delete d.g[g]; }
+    const focusNext = ex.type === 'gap_input' && stored.partial && (stored.gaps?.[g]?.ok || stored.gaps?.[g]?.shown);
+    refreshEx(k);
+    const box = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
+    if (ex.type === 'gap_input' && box) {
+      const next = focusNext ? box.querySelector('input.gap:enabled') : box.querySelector(`input.gap[data-gi="${g}"]:enabled`);
+      next?.focus({ preventScroll: true });
+      if (!focusNext && next) next.select();
+    }
+    if (!stored.partial) {
+      delete DR[k]; delete GTF[k];
+      afterAnswer(ctx);
+      const n = stored.items?.filter(Boolean).length ?? 0, all = stored.items?.length ?? 0;
+      toast(stored.ok ? 'Отлично, всё верно' : `Верно ${n} из ${all}`, stored.ok ? 'ok' : '');
+    } else if (stored.gaps?.[g]?.shown) toast('Показан правильный ответ');
+    draftsSave();
+  } catch (error) { toast(LL_CLOUD ? cloudError(error) : error.message, 'err'); }
+  finally { dgBusy.delete(k); }
+}
+const gapInputLive = el => el?.matches?.('input.gap[data-live]') && !el.disabled;
+// Enter sends the typed word; leaving the field with a new word sends it too.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || !gapInputLive(event.target)) return;
+  event.preventDefault();
+  const el = event.target; el.dataset.sent = el.value.trim();
+  textTry(kOf(el), Number(el.dataset.gi), el.value);
+});
+document.addEventListener('change', event => {
+  const el = event.target;
+  if (!gapInputLive(el) || !el.value.trim() || el.dataset.sent === el.value.trim()) return;
+  el.dataset.sent = el.value.trim();
+  textTry(kOf(el), Number(el.dataset.gi), el.value);
+});
+
 /* Real dragging with a finger or a mouse (pointer events work on phones too).
    A short press without moving stays a click: select the word, then tap a gap. */
 let dgDrag = null, dgClickBlockUntil = 0;
@@ -760,43 +870,81 @@ function moveOrder(k, from, to, action) {
   const row = `[data-order-row="${to}"]`;
   refreshExerciseControl(k, `${row} [data-act="${action}"]:enabled`, `${row} .order-tools button:enabled`);
 }
-let orderDrag = null;
-document.addEventListener('dragstart', event => {
-  const grip = event.target.closest?.('.order-grip');
-  if (!grip) return;
-  const row = grip.closest('[data-order-row]');
-  orderDrag = { k: kOf(row), from: Number(row.dataset.orderRow), list: row.parentElement };
-  row.classList.add('order-source');
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('text/plain', String(orderDrag.from));
-});
-document.addEventListener('dragover', event => {
-  if (!orderDrag) return;
-  const row = event.target.closest?.('[data-order-row]');
-  const inList = row?.parentElement === orderDrag.list;
-  orderDrag.list.querySelector('.order-target')?.classList.remove('order-target');
-  if (!inList) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = 'move';
-  if (Number(row.dataset.orderRow) !== orderDrag.from) row.classList.add('order-target');
-});
-function clearOrderDrag() {
-  orderDrag?.list.querySelectorAll('.order-source,.order-target').forEach(row => row.classList.remove('order-source', 'order-target'));
-  orderDrag = null;
+/* Dragging lines (order_text) and words between columns with a mouse or a finger.
+   Mouse: press and move. Finger: hold the line a moment (or grab the handle at once), then move;
+   a quick swipe still scrolls the page. A press without moving stays a click. */
+let sortDrag = null, sortClickBlockUntil = 0;
+const SORT_KINDS = [
+  { item: '.order-list.is-sortable .otl', handle: '.order-grip', target: el => el.closest('.order-list.is-sortable .otl'),
+    drop: (from, to) => { const k = kOf(from); moveOrder(k, Number(from.dataset.orderRow), Number(to.dataset.orderRow)); } },
+  { item: '.ex .col-bank .chip-w[data-act="col-w"]:enabled, .cols.is-sortable .chip-w[data-act="col-w"]:enabled', handle: '.chip-w', instant: true,
+    target: el => el.closest('.cols.is-sortable .colbox, .col-bank'),
+    drop: (from, to) => {
+      const k = kOf(from), d = DR[k] ||= {}, w = Number(from.dataset.w); d.a ||= {}; d.sel = null;
+      if (to.classList.contains('col-bank')) delete d.a[w]; else d.a[w] = Number(to.dataset.c);
+      refreshEx(k); draftsSave();
+    } },
+];
+document.addEventListener('click', event => {
+  if (Date.now() < sortClickBlockUntil && event.target.closest?.('.order-list, .cols, .col-bank')) { event.stopPropagation(); event.preventDefault(); }
+}, true);
+function sortBegin(s) {
+  const r = s.el.getBoundingClientRect();
+  s.ghost = s.el.cloneNode(true);
+  s.ghost.classList.add('dg-ghost', 'sort-ghost'); s.ghost.removeAttribute('data-act');
+  s.ghost.style.width = r.width + 'px'; s.ghost.style.height = r.height + 'px';
+  s.dx = s.x - r.left; s.dy = s.y - r.top;
+  s.ghost.style.transform = `translate(${s.x - s.dx}px, ${s.y - s.dy}px)`;
+  document.body.appendChild(s.ghost);
+  s.el.classList.add('dg-source');
+  navigator.vibrate?.(8);
 }
-document.addEventListener('drop', event => {
-  if (!orderDrag) return;
-  const row = event.target.closest?.('[data-order-row]');
-  const { k, from, list } = orderDrag;
-  clearOrderDrag();
-  if (row?.parentElement !== list) return;
-  event.preventDefault();
-  moveOrder(k, from, Number(row.dataset.orderRow));
+function sortMoveTo(s, x, y) {
+  s.ghost.style.transform = `translate(${x - s.dx}px, ${y - s.dy}px)`;
+  const under = document.elementFromPoint(x, y);
+  let target = under && s.kind.target(under);
+  if (target && kOf(target) !== s.k) target = null;
+  if (target === s.el) target = null;
+  if (target !== s.over) { s.over?.classList.remove('sort-over'); target?.classList.add('sort-over'); s.over = target; }
+}
+document.addEventListener('pointerdown', event => {
+  if (event.button > 0 || sortDrag) return;
+  const kind = SORT_KINDS.find(x => event.target.closest?.(x.item));
+  const el = kind && event.target.closest(kind.item);
+  if (!el || event.target.closest('.order-tools button')) return;
+  const touch = event.pointerType !== 'mouse';
+  const quick = !touch || kind.instant || !!event.target.closest(kind.handle);
+  sortDrag = { kind, el, k: kOf(el), x: event.clientX, y: event.clientY, id: event.pointerId, ghost: null, over: null, armed: quick, timer: null };
+  if (!quick) sortDrag.timer = setTimeout(() => { if (sortDrag && !sortDrag.ghost) { sortDrag.armed = true; sortBegin(sortDrag); } }, 260);
 });
-document.addEventListener('dragend', clearOrderDrag);
+document.addEventListener('pointermove', event => {
+  const s = sortDrag; if (!s || event.pointerId !== s.id) return;
+  if (!s.ghost) {
+    const moved = Math.hypot(event.clientX - s.x, event.clientY - s.y);
+    if (!s.armed) { if (moved > 8) { clearTimeout(s.timer); sortDrag = null; } return; }
+    if (moved < 6) return;
+    sortBegin(s);
+  }
+  event.preventDefault();
+  sortMoveTo(s, event.clientX, event.clientY);
+}, { passive: false });
+// While a line is held on a phone the page must not scroll under the finger.
+document.addEventListener('touchmove', event => { if (sortDrag?.ghost) event.preventDefault(); }, { passive: false });
+function sortEnd(event, cancel) {
+  const s = sortDrag; if (!s || event.pointerId !== s.id) return;
+  sortDrag = null; clearTimeout(s.timer);
+  if (!s.ghost) return;  // it was a click
+  s.ghost.remove(); s.el.classList.remove('dg-source'); s.over?.classList.remove('sort-over');
+  sortClickBlockUntil = Date.now() + 250;
+  if (!cancel && s.over) s.kind.drop(s.el, s.over);
+}
+document.addEventListener('pointerup', event => sortEnd(event, false));
+document.addEventListener('pointercancel', event => sortEnd(event, true));
+document.addEventListener('contextmenu', event => { if (sortDrag?.ghost || (sortDrag && event.target.closest?.('.order-list'))) event.preventDefault(); });
 const EXACT = {
   'gap-choice': el => {
     const k = kOf(el), i = Number(el.dataset.gap);
+    if (el.closest('.ex')?.querySelector('.gap-text.is-live')) { el.closest('.gap-menu').hidePopover(); textTry(k, i, el.dataset.word); return; }
     (DR[k].g ||= {})[i] = el.dataset.word;
     el.closest('.gap-menu').hidePopover();
     refreshExerciseControl(k, `[data-gap-trigger="${i}"]`);
@@ -959,7 +1107,11 @@ function exInput(e) {
   const el = e.target;
   if (el.dataset.auSeek != null) { const a = el.closest('[data-player]').querySelector('[data-au]'); if (a.duration) a.currentTime = el.value / 1000 * a.duration; return; }
   const k = el.closest('.ex')?.dataset.k; if (!k || !DR[k]) return;
-  if (el.dataset.gi != null) (DR[k].g ||= {})[el.dataset.gi] = el.value;
+  if (el.dataset.gi != null) {
+    (DR[k].g ||= {})[el.dataset.gi] = el.value;
+    el.size = Math.max(Number(el.getAttribute('size')) || 5, el.value.length + 2);
+    if (el.classList.contains('bad')) { el.classList.remove('bad'); if (GTF[k]?.g === Number(el.dataset.gi)) delete GTF[k]; }
+  }
   else if (el.dataset.essay != null) { DR[k].text = el.value; const wc = el.parentElement.querySelector('[data-wc]'); if (wc) wc.textContent = el.value.trim().split(/\s+/).filter(Boolean).length + ' слов'; }
   else return;
   draftsSave();

@@ -5,6 +5,8 @@
    Icons: one stroke family, 1.75px, sizes 16 / 18 / 20 / 24
    ========================================================= */
 @font-face{font-family:"Manrope";src:url("fonts/Manrope.ttf") format("truetype");font-style:normal;font-weight:200 800;font-display:swap}
+/* Manrope has no Ә Ғ Қ Ң Ұ, so all Cyrillic comes from Golos Text: Kazakh and Russian words stay in one typeface. */
+@font-face{font-family:"Manrope";src:url("fonts/GolosText.ttf") format("truetype");font-style:normal;font-weight:400 900;font-display:swap;unicode-range:U+0400-052F,U+1C80-1C8F,U+2DE0-2DFF,U+A640-A69F}
 @font-face{font-family:"Playfair Display";src:url("fonts/PlayfairDisplay.ttf") format("truetype");font-style:normal;font-weight:400 900;font-display:swap}
 :root{
   --brand:#6925B5; --primary:#6925B5; --primary-h:#57209A; --on-primary:#ffffff;
@@ -450,7 +452,15 @@ button.gap{color:var(--muted)}
 .order-solution>span{font-weight:650}
 .order-solution ol{margin:4px 0 0;padding-inline-start:20px}
 .order-touch-guide{display:none}
-@media(max-width:600px),(pointer:coarse){.order-grip,.order-drag-guide{display:none}.order-touch-guide{display:inline}}
+@media(pointer:coarse){.order-drag-guide{display:none}.order-touch-guide{display:inline}}
+.order-list.is-sortable .otl{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.order-list.is-sortable .order-grip{touch-action:none}
+.otl.dg-source,.cols .chip-w.dg-source,.col-bank .chip-w.dg-source{opacity:.35}
+.otl.sort-over{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft-2);background:var(--brand-soft)}
+.colbox.sort-over,.col-bank.sort-over{border-color:var(--brand);border-style:solid;background:var(--brand-soft)}
+.cols.is-sortable .chip-w,.col-bank .chip-w{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.col-bank{border:1px dashed transparent;border-radius:var(--r-sm);transition:border-color .15s,background .15s}
+.sort-ghost.otl{display:flex}
 @media(max-width:600px){
   .tf-row{grid-template-columns:minmax(0,1fr);gap:7px;padding:10px}
   .tf-options{justify-self:stretch}
@@ -917,6 +927,14 @@ p,.hint,.meta{text-wrap:pretty}
 .gap.drag-gap.ok{cursor:default}
 .gap.drag-gap.shown{border-color:var(--warn)!important;background:var(--warn-soft)!important;color:var(--warn)!important;cursor:default}
 .gap.drag-gap.bad{animation:shake .32s ease}
+.gap-hint{margin:0 4px 0 1px;font-size:.86em;color:var(--muted);white-space:nowrap}
+.gap-text.is-live .gap.shown,.gap-trigger.shown{border-color:var(--warn)!important;background:var(--warn-soft)!important;color:var(--warn)!important}
+.gap-text.is-live .gap.bad,.gap-trigger.bad{animation:shake .32s ease}
+.gap-text.is-live input.gap:disabled,.gap-trigger:disabled{opacity:1;cursor:default}
+.gap-trigger.is-empty{min-width:96px;justify-content:flex-end}
+.gap-trigger.is-empty span:empty{display:none}
+input.gap{max-width:100%}
+@media(prefers-reduced-motion:reduce){.gap-text.is-live .gap.bad,.gap-trigger.bad{animation:none}}
 .gap.drag-gap.dg-over{border-style:solid;border-color:var(--brand);background:var(--brand-soft)}
 .drag-bank .chip-w{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .drag-bank .chip-w.used{opacity:.3;text-decoration:line-through;cursor:default}
@@ -1297,3 +1315,6 @@ html.winter .auth-form::after{content:"";position:absolute;left:-10px;right:-10p
 .lang-switch button.on{background:#fff;color:var(--brand-ink);box-shadow:0 1px 3px rgba(40,20,90,.12)}
 .auth-lang{position:absolute;top:22px;right:24px;z-index:3}
 @media (max-width:880px){.auth-lang{top:18px;right:16px}}
+.answer-comment{margin-top:4px;display:flex;gap:6px;align-items:flex-start}
+.student-answers-name{margin:0;font-size:20px;line-height:1.25}
+.student-answers-head .row{gap:12px}

@@ -23,9 +23,11 @@ function cloudExercise(original) {
       }
       if (type === 'gap_select') {
         equal('g', [norm(selCorrect(raw))], 'text');
+        rules.at(-1).show = selCorrect(raw);
         return '[' + mixed(selOpts(raw).map(option => option.t)).join('/') + ']';
       }
       equal('g', raw.split('/').map(norm), raw.trim() ? 'text' : 'any');
+      rules.at(-1).show = raw.split('/')[0].trim();
       return '[]';
     });
   } else if (ex.type === 'test' || ex.type === 'test_timed' || ex.type === 'video_quiz') {
@@ -413,6 +415,9 @@ async function openCloud() {
       return added;
     },
     async submit(cid, lid, ex, answer) { return rpc('prototype_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
+    async gapTextTry(cid, lid, ex, gap, text) {
+      return rpc('prototype_gap_text_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_text: text });
+    },
     async gapTry(cid, lid, ex, gap, word) {
       return rpc('prototype_gap_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_word: word });
     },

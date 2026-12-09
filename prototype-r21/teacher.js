@@ -115,6 +115,50 @@ function pendingAnswers(u = me(), all = false) {
   return out.sort((x, y) => y.a.at - x.a.at);
 }
 
+/* ---------- answers inbox: one row per student, the details on the student's own page ---------- */
+function studentAnswerRows(list, showAll) {
+  const by = new Map();
+  for (const p of list) { const x = by.get(p.sid) || { sid: p.sid, items: [], wait: 0, last: 0, classes: new Set() }; x.items.push(p); if (p.waiting) x.wait++; x.last = Math.max(x.last, p.a.at || 0); x.classes.add(p.c.title); by.set(p.sid, x); }
+  return [...by.values()].sort((a, b) => (b.wait > 0) - (a.wait > 0) || b.last - a.last).map(x => {
+    const st = userById(x.sid); if (!st) return '';
+    const lessons = new Set(x.items.map(p => p.c.id + p.l.id)).size;
+    return `<div class="list-row teacher-answer-row student-answer-row">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)}</div><div class="meta">${esc([...x.classes].join(', '))} · ${lessons} ${plural(lessons, 'урок', 'урока', 'уроков')} · ${ago(x.last)}</div></div>${x.wait ? `<span class="badge warn">${I('msg')} ${x.wait} ждут комментария</span>` : `<span class="badge ok">${I('check')} Всё прокомментировано</span>`}${showAll ? `<span class="badge">${x.items.length} ${plural(x.items.length, 'ответ', 'ответа', 'ответов')}</span>` : ''}<a class="btn sm mobile-action ${x.wait ? 'primary' : ''}" href="#/t/home?tab=answers&st=${encodeURIComponent(x.sid)}${showAll ? '&f=all' : ''}">Открыть</a></div>`;
+  }).join('');
+}
+function studentAnswersPage(u, q) {
+  const st = userById(q.st), showAll = q.f === 'all';
+  const back = `#/t/home?tab=answers${showAll ? '&f=all' : ''}`;
+  if (!st) return `<a class="btn sm ghost mb" href="${back}">${I('left', 's16')} Все ученики</a>${emptyBox('users', 'Ученик не найден', 'Возможно, его убрали из класса.')}`;
+  const all = pendingAnswers(u, true).filter(p => p.sid === st.id);
+  const list = showAll ? all : all.filter(p => p.waiting);
+  const wait = all.filter(p => p.waiting).length;
+  const base = `#/t/home?tab=answers&st=${encodeURIComponent(st.id)}`;
+  // Lessons in class order; inside a lesson the exercises in lesson order.
+  const groups = [];
+  for (const c of myClasses(u).filter(c => c.students.includes(st.id))) for (const cl of c.lessons) {
+    const l = lessonOf(cl.id); if (!l) continue;
+    const items = list.filter(p => p.c.id === c.id && p.l.id === l.id);
+    const stats = lessonStats(l, st.id, c.id), fin = finalStatus(c.id, l.id, st.id);
+    if (!items.length && !(showAll && stats.done)) continue;
+    const order = new Map(); l.sections.forEach((sec, si) => sec.ex.forEach((ex, ei) => order.set(ex.id, si * 1000 + ei)));
+    items.sort((a, b) => order.get(a.ex.id) - order.get(b.ex.id));
+    groups.push({ c, l, items, stats, fin });
+  }
+  const done = groups.filter(g => g.stats.finished).length;
+  const head = `<a class="btn sm ghost mb" href="${back}">${I('left', 's16')} Все ученики</a>
+    <div class="card student-answers-head mb"><div class="row">${avatar(st)}<div class="grow"><h2 class="student-answers-name">${esc(st.name)}</h2><div class="meta">${wait ? `${wait} ждут комментария` : 'Всё прокомментировано'} · ${all.length} ${plural(all.length, 'ответ', 'ответа', 'ответов')} · Завершено уроков: ${done}</div></div></div>
+    <div class="row wrap gap-s mt"><a class="chip ${!showAll ? 'on' : ''}" href="${base}">Ждут комментария · ${wait}</a><a class="chip ${showAll ? 'on' : ''}" href="${base}&f=all">Все ответы</a></div></div>`;
+  if (!groups.length) return head + emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', showAll ? 'Ответы появятся, как только ученик их отправит.' : 'Откройте «Все ответы», чтобы посмотреть остальные.');
+  return head + groups.map(g => {
+    const finBadge = g.fin ? `<span class="badge ${g.fin.passed ? 'ok' : g.fin.used ? 'warn' : ''}">${I('award')} Итоговый тест: ${g.fin.used ? `${g.fin.best} из ${g.fin.total}` : 'ещё не сдан'}</span>` : '';
+    const rows = g.items.map(p => {
+      const cm = p.cm && p.commented ? `<div class="xs muted answer-comment">${I('msg', 's16')} ${esc(p.cm.text.length > 90 ? p.cm.text.slice(0, 90) + '…' : p.cm.text)}</div>` : '';
+      return `<div class="list-row teacher-answer-row"><span class="ibox sm">${I(T[p.ex.type].icon)}</span><div class="grow"><div class="b">${esc(p.ex.title || T[p.ex.type].label)}</div><div class="meta">${esc(g.l.sections[p.si]?.title || '')} · ${esc(T[p.ex.type].label)} · ${ago(p.a.at)}</div>${cm}</div>${answerScoreBadge(p.a, p.ex)}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${g.c.id}/${g.l.id}?as=${st.id}&s=${p.si}">Открыть</a></div>`;
+    }).join('');
+    return `<div class="card mb"><div class="card-head"><div class="grow"><h3 style="margin:0">${esc(g.l.title)}</h3><div class="meta">${esc(g.c.title)} · ${g.stats.done} из ${g.stats.total} заданий${g.stats.finished ? ' · урок завершён' : ''}</div></div>${finBadge}<a class="btn sm" href="#/t/view/${g.c.id}/${g.l.id}?as=${st.id}">Весь урок ${I('right', 's16')}</a></div>${rows || '<p class="small muted">Новых ответов в этом уроке нет.</p>'}</div>`;
+  }).join('');
+}
+
 /* ---------- shared lesson layout ---------- */
 function lessonView({ lesson, sec, ctx, base, editable = false, top = '', asideTop = '' }) {
   CUR_LESSON = lesson.id;
@@ -151,17 +195,19 @@ function viewTHome(q, inbox = false) {
       <div class="card teacher-class-card"><div class="card-head"><h2>Мои классы</h2><a class="btn sm ghost" href="#/t/classes">Все классы ${I('right', 's16')}</a></div>${classes.length ? classes.slice(0, 5).map(c => { const open = c.lessons.filter(x => lessonMode(x) !== 'closed' && lessonOf(x.id)); let sum = 0, n = 0; open.forEach(x => c.students.forEach(sid => { sum += lessonStats(lessonOf(x.id), sid, c.id).pct; n++; })); const pct = n ? Math.round(sum / n) : 0; const na = pend.filter(p => p.c.id === c.id).length; return `<div class="list-row mobile-summary">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div><div class="meta">${c.students.length} ${plural(c.students.length, 'ученик', 'ученика', 'учеников')} · открыто ${open.length} из ${c.lessons.length} ${plural(c.lessons.length, 'урока', 'уроков', 'уроков')}</div></div><div class="mobile-meter"><div class="row gap-s">${na ? `<span class="badge warn">${I('msg')} ${na}</span>` : ''}<div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div></div><a class="btn sm mobile-action" href="#/t/class/${c.id}">Открыть</a></div>`; }).join('') : emptyBox('cap', 'Пока нет классов', 'Создайте класс и пригласите учеников по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новый класс</button>`)}</div>
       <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pendN ? `<span class="badge bad">${pendN}</span>` : ''}</div>${pendN ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(p.ex.title || T[p.ex.type].label)} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Здесь появятся ответы с ошибками и задания, которые нужно проверить вручную.</p>`}</div>
     </div>`;
+  } else if (tab === 'answers' && q.st) {
+    body = studentAnswersPage(u, q);
   } else if (tab === 'answers') {
     const showAll = q.f === 'all'; const list = pendingAnswers(u, showAll);
     body = `<div class="row wrap gap-s mb"><a class="chip ${!showAll ? 'on' : ''}" href="#/t/home?tab=answers">Ждут комментария · ${pendN}</a><a class="chip ${showAll ? 'on' : ''}" href="#/t/home?tab=answers&f=all">Все ответы</a></div>
       <p class="small muted mb">Ошибки в заданиях с автопроверкой и ответы на ручную проверку появляются сразу. В «Все ответы» видны и верные ответы.</p>
-      <div class="card">${list.length ? list.map(p => { const st = userById(p.sid); return `<div class="list-row teacher-answer-row">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)} <span class="muted" style="font-weight:500">· ${esc(p.ex.title || T[p.ex.type].label)}</span></div><div class="meta">${esc(p.c.title)} · ${esc(p.l.title)} · ${ago(p.a.at)}</div></div><span class="badge">${I(T[p.ex.type].icon)} ${T[p.ex.type].label}</span>${answerScoreBadge(p.a, p.ex)}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">Открыть</a></div>`; }).join('') : (coldN || showAll && coldLessonList(u, true).length ? '' : emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', 'Ответы появятся, как только ученики их отправят.'))}</div>
+      <div class="card">${list.length ? studentAnswerRows(list, showAll) : (coldN || showAll && coldLessonList(u, true).length ? '' : emptyBox('msg', showAll ? 'Ответов пока нет' : 'Всё прокомментировано', 'Ответы появятся, как только ученики их отправят.'))}</div>
       ${coldLessonList(u, showAll).length ? `<div class="card mt"><div class="card-head"><h3>Давние уроки</h3></div><p class="small muted mb">В этих уроках больше 30 дней ничего не происходило. Ответы загрузятся, когда вы откроете урок.</p>${coldLessonList(u, showAll).map(x => `<div class="list-row"><div class="grow"><div class="b">${esc(x.l.title)}</div><div class="meta">${esc(x.c.title)} · ${x.done} ${plural(x.done, 'ответ', 'ответа', 'ответов')}</div></div>${x.wait ? `<span class="badge warn">${x.wait} ждут комментария</span>` : ''}<a class="btn sm mobile-action ${x.wait ? 'primary' : ''}" href="#/t/view/${x.c.id}/${x.l.id}">Открыть</a></div>`).join('')}</div>` : ''}`;
   } else {
     const rows = students.map(st => { const cs = classes.filter(c => c.students.includes(st.id)); let done = 0, total = 0; cs.forEach(c => c.lessons.filter(x => lessonOpenFor(c, x, st.id) && lessonOf(x.id)).forEach(x => { const s = lessonStats(lessonOf(x.id), st.id, c.id); done += s.done; total += s.total; })); const act = Object.keys(S.activity[st.id] || {}).sort().pop(); return { st, done, total, pct: total ? Math.round(done / total * 100) : 0, act }; });
     body = students.length ? `<div class="card" style="padding:8px 8px 0;overflow:auto"><table class="t"><thead><tr><th>Ученик</th><th style="width:34%">Прогресс по открытым урокам</th><th>Слов</th><th>Серия</th><th>Активность</th></tr></thead><tbody>${rows.map(r => `<tr><td><div class="row">${avatar(r.st, 'sm')}<span class="b">${esc(r.st.name)}</span></div></td><td><div class="row"><div class="bar grow"><i style="width:${r.pct}%"></i></div><span class="small b">${r.pct}%</span></div><div class="xs muted">${r.done} из ${r.total} заданий</div></td><td>${(S.words[r.st.id] || []).length}</td><td><span class="row gap-s">${I('flame', 's16')} ${streak(r.st.id)}</span></td><td class="small muted">${r.act ? fmtDate(r.act) : 'нет активности'}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('users', 'Пока нет учеников', 'Пригласите учеников в класс — их прогресс появится здесь.');
   }
-  if (inbox) return `${pageHead('Сообщения', 'Ответы учеников, которые ждут комментария, и вся переписка по заданиям.')}${body.replaceAll('#/t/home?tab=answers', '#/t/messages')}`;
+  if (inbox) return `${pageHead('Сообщения', 'Ответы учеников, которые ждут комментария, и вся переписка по заданиям.')}${body.replaceAll('#/t/home?tab=answers&', '#/t/messages?').replaceAll('#/t/home?tab=answers', '#/t/messages')}`;
   return `${heroBanner('#/t/classes', 'Открыть классы')}${quickRow()}
     <div class="page-head teacher-head"><div><h2>${hello}, ${esc(u.name.split(' ')[0])}</h2><p>Классы, ученики и новые ответы — на одной странице.</p></div><div class="actions"><button class="btn" data-act="class-new">${I('plus', 's16')} Новый класс</button><a class="btn primary" href="#/t/materials">${I('folder', 's16')} Материалы</a></div></div>
     <div class="tabs teacher-tabs" role="tablist">${[['today', 'home', 'Сегодня'], ['answers', 'msg', 'Ответы учеников'], ['progress', 'target', 'Прогресс']].map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/home?tab=${k}" role="tab">${I(ic, 's16')} ${l}${k === 'answers' && pendN ? ` <span class="badge bad">${pendN}</span>` : ''}</a>`).join('')}</div>${body}`;
