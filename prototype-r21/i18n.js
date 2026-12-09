@@ -40,7 +40,8 @@ function tr(s) {
   if (!I18N.exact) i18nPrepare();
   const lead = str.match(/^\s*/)[0], trail = str.match(/\s*$/)[0], core = str.trim().replace(/\s+/g, ' ');
   let out = I18N.exact.get(core);
-  if (out == null) {
+  // Phrases with {} slots are short one-liners; a long or multi-line text is a teacher's own text and stays as written.
+  if (out == null && core.length <= 200 && !/\n/.test(str.trim())) {
     for (const p of I18N.patterns) {
       const m = core.match(p.re);
       if (!m) continue;
