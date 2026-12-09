@@ -1339,4 +1339,4 @@ html.winter .auth-form::after{content:"";position:absolute;left:-10px;right:-10p
 .toast.bump{animation:toast-bump .25s var(--ease)}
 @keyframes toast-bump{40%{transform:scale(1.04)}}
 /* Phone: the video takes almost the whole card width */
-@media(max-width:600px){.ex[data-type="video"]{margin-inline:-10px;padding-inline:8px}.ex[data-type="video"]>.ex-top,.ex[data-type="video"]>h3{padding-inline:10px}.ex[data-type="video"] .media-credit{margin-left:10px}}
+@media(max-width:600px){.ex:is([data-type="video"],[data-type="image"]){margin-inline:-10px;padding-inline:8px}.ex:is([data-type="video"],[data-type="image"])>:is(.ex-top,h3),.ex[data-type="image"] .media>:not(img){padding-inline:10px}.ex[data-type="video"] .media-credit{margin-left:10px}}

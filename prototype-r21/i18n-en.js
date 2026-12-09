@@ -1483,3 +1483,4 @@ Object.assign(L10N.en, {
  "{} · отправлено учителю": "{} · sent to the teacher",
  "Проверить": "Check"
 });
+Object.assign(L10N.en, {"{} {} подряд!": "{} {} in a row!", "{} {} подряд": "{} {} in a row"});
