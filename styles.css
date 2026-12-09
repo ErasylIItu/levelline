@@ -529,7 +529,7 @@ input:checked+.color-dot,.color-dot.on{box-shadow:0 0 0 2px var(--ink)}
 /* ---------- words & games ---------- */
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
 .day{padding:10px 4px;border-radius:var(--r-sm);background:var(--surface-2);text-align:center;font-size:12px;color:var(--faint);font-weight:700;border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px}
-.day.today{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-ink)}
+.day.is-today{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-ink)}
 .day .m{height:18px;display:grid;place-items:center}
 .day .m svg{width:16px;height:16px;color:var(--accent)}
 .day .m .dot{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
@@ -1239,6 +1239,7 @@ a.streak-card:hover{border-color:var(--brand-soft-2)}
 .hero-snow{position:absolute;inset:0;z-index:3;width:100%;height:100%;pointer-events:none}
 html.winter body{background:linear-gradient(180deg,#ECEFFB 0,#F3F4FC 420px,var(--bg) 900px) fixed}
 html.winter .side{background:rgba(243,239,250,.8)}
+@media (max-width:960px){html.winter .side{background:#F3EFFA}}
 html.winter .city-snow{display:inline}
 html.winter .hero-text{z-index:4}
 /* frost in the banner corners, sparkles, and a drift over the city */
