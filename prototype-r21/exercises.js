@@ -489,6 +489,14 @@ function renderEx(ex, ctx, num) {
   const original = ex;
   if (LL_CLOUD && ctx.mode === 'view' && S.answers[exKey(ex, ctx)] && !ex.hidden) ex = cloudExercise(ex).ex;
   const st = exState(ex, ctx); REG[st.k] = { ex: original, ctx, num };
+  // An ordinary test, once sent: the right options light up. The cloud gives them only after the answer is sent;
+  // the final test keeps its own rules, and a teacher can hide answers for the class.
+  if (LL_CLOUD && ctx.mode === 'student' && t.auto && Array.isArray(ex.data?.qs) && st.A && !st.A.partial && !st.final
+    && !S.classes.find(c => c.id === ctx.cid)?.settings?.hideAnswers) {
+    const sol = TEST_SOL[st.k];
+    if (sol) { ex = structuredClone(ex); ex.data.qs.forEach((q, qi) => q.opts.forEach((o, oi) => { o.c = (sol[qi] || []).includes(oi); })); st.reveal = true; }
+    else testSolLoad(st.k, original, ctx);
+  }
   const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
   const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от учеников</span>` : ''}${tools}</div>` : '')
     : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
@@ -524,6 +532,13 @@ function renderEx(ex, ctx, num) {
   if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
   if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
   return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
+}
+const TEST_SOL = {}, TEST_SOL_ASKED = new Set();
+function testSolLoad(k, ex, ctx) {
+  if (TEST_SOL_ASKED.has(k)) return;
+  const lid = lessonLoc(ex.id)?.lid; if (!lid) return;
+  TEST_SOL_ASKED.add(k);
+  Cloud.testSolution(ctx.cid, lid, ex.id).then(sol => { if (Array.isArray(sol)) { TEST_SOL[k] = sol; refreshEx(k); } }).catch(() => {});
 }
 function refreshEx(k) {
   const r = REG[k]; const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
