@@ -314,18 +314,28 @@ function goToCabinet() {
 let lastPath = '';
 /* The site is closed for now: only the owner's account may use it. The address is kept as a SHA-256 hash,
    so it is not readable in the site's code. Everyone else sees a short "closed" page. Set on: false to reopen. */
-const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3'] };
+const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3'],
+  // The sign-in page is hidden too. The owner opens it once per browser with a secret link #/open/<key>;
+  // only the key's SHA-256 hash is in the code.
+  key: '658135883736034040a97be11c4ffd0508f6d10f13cb517064b9a04fdb738fac' };
+const OWNER_FLAG = 'levelline:owner-door';
+const sha256hex = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function siteDoorOpen(key) {
+  let ok = false; try { ok = (await sha256hex(key)) === SITE_LOCK.key; } catch (e) { }
+  if (ok) localStorage.setItem(OWNER_FLAG, '1');
+  location.replace(ok ? '#/login' : '#/'); render();
+}
 const siteLock = { id: null, ok: false };
 async function siteLockCheck(u) {
   let ok = false;
   try {
-    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(u.email || '').trim().toLowerCase()));
-    ok = SITE_LOCK.allow.includes([...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''));
+    ok = SITE_LOCK.allow.includes(await sha256hex(String(u.email || '').trim().toLowerCase()));
+    if (ok) localStorage.setItem(OWNER_FLAG, '1');
   } catch (e) { }
   siteLock.id = u.id; siteLock.ok = ok; render();
 }
 function viewClosed(signedIn) {
-  return `<div class="site-closed"><div class="site-closed-box"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"><h1>Сайт временно закрыт</h1><p class="muted">Мы готовим обновление. Скоро всё снова заработает.</p>${signedIn ? `<button class="btn" data-act="logout">${I('logout', 's16')} Выйти</button>` : '<a class="site-closed-login" href="#/login">Вход</a>'}</div></div>`;
+  return `<div class="site-closed"><div class="site-closed-box"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"><h1>Сайт временно закрыт</h1><p class="muted">Мы готовим обновление. Скоро всё снова заработает.</p>${signedIn ? `<button class="btn" data-act="logout">${I('logout', 's16')} Выйти</button>` : ''}</div></div>`;
 }
 function render() {
   const r = route(), u = me(), app = $('#app'), p = r.parts;
@@ -334,7 +344,9 @@ function render() {
     document.body.classList.remove('menu-open');
     if (u && siteLock.id !== u.id) { app.innerHTML = ''; siteLockCheck(u); return; }
     if (u && !siteLock.ok) { document.title = 'Level Line'; app.innerHTML = viewClosed(true); return; }
-    if (!u && !['login', 'recover', 'verify'].includes(p[0]) && !cloudRecovery) { document.title = 'Level Line'; app.innerHTML = viewClosed(false); return; }
+    if (!u && p[0] === 'open' && p[1]) { app.innerHTML = ''; siteDoorOpen(p[1]); return; }
+    const door = localStorage.getItem(OWNER_FLAG) === '1';
+    if (!u && !(door && ['login', 'recover', 'verify'].includes(p[0])) && !cloudRecovery) { document.title = 'Level Line'; app.innerHTML = viewClosed(false); return; }
   }
   if (LL_CLOUD && Cloud?.takeSessionEnded?.()) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
   if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); mountFlags(); mountSnow(); return; }
