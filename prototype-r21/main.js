@@ -312,9 +312,30 @@ function goToCabinet() {
 
 /* ---------- render ---------- */
 let lastPath = '';
+/* The site is closed for now: only the owner's account may use it. The address is kept as a SHA-256 hash,
+   so it is not readable in the site's code. Everyone else sees a short "closed" page. Set on: false to reopen. */
+const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3'] };
+const siteLock = { id: null, ok: false };
+async function siteLockCheck(u) {
+  let ok = false;
+  try {
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(u.email || '').trim().toLowerCase()));
+    ok = SITE_LOCK.allow.includes([...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''));
+  } catch (e) { }
+  siteLock.id = u.id; siteLock.ok = ok; render();
+}
+function viewClosed(signedIn) {
+  return `<div class="site-closed"><div class="site-closed-box"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"><h1>Сайт временно закрыт</h1><p class="muted">Мы готовим обновление. Скоро всё снова заработает.</p>${signedIn ? `<button class="btn" data-act="logout">${I('logout', 's16')} Выйти</button>` : '<a class="site-closed-login" href="#/login">Вход</a>'}</div></div>`;
+}
 function render() {
   const r = route(), u = me(), app = $('#app'), p = r.parts;
   if (!cloudReady) return;
+  if (SITE_LOCK.on && LL_CLOUD) {
+    document.body.classList.remove('menu-open');
+    if (u && siteLock.id !== u.id) { app.innerHTML = ''; siteLockCheck(u); return; }
+    if (u && !siteLock.ok) { document.title = 'Level Line'; app.innerHTML = viewClosed(true); return; }
+    if (!u && !['login', 'recover', 'verify'].includes(p[0]) && !cloudRecovery) { document.title = 'Level Line'; app.innerHTML = viewClosed(false); return; }
+  }
   if (LL_CLOUD && Cloud?.takeSessionEnded?.()) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
   if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); mountFlags(); mountSnow(); return; }
   const prefLang = u && S?.prefs?.[u.id]?.lang;

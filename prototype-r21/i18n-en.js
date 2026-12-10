@@ -1484,3 +1484,4 @@ Object.assign(L10N.en, {
  "Проверить": "Check"
 });
 Object.assign(L10N.en, {"{} {} подряд!": "{} {} in a row!", "{} {} подряд": "{} {} in a row"});
+Object.assign(L10N.en, {"Сайт временно закрыт": "The site is closed for now", "Мы готовим обновление. Скоро всё снова заработает.": "We are preparing an update. Everything will work again soon.", "Вход": "Sign in", "Выйти": "Sign out"});
