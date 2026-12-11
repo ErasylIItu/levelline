@@ -1023,7 +1023,7 @@ h1{font-size:28px;font-weight:800} h2{font-size:20px;font-weight:800} h3{font-si
 .top .btn.icon.ghost{border:0;background:transparent;border-radius:12px;color:var(--ink)}
 .top .btn.icon.ghost:hover{background:var(--brand-soft);transform:none;box-shadow:none}
 .top-logo{display:none}
-.burger{display:none}
+.burger{display:inline-flex}
 .top-search{flex:0 1 420px;position:relative}
 .top-search .input{height:44px;border:0;border-radius:12px;background:#EFEAF8;padding-left:44px;font-size:14px}
 .top-search .input:focus{background:#fff;box-shadow:0 0 0 2px var(--brand-soft-2)}

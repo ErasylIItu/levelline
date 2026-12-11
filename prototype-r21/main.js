@@ -36,6 +36,7 @@ function syncSidebar() {
   toggle.setAttribute('aria-label', expanded ? 'Свернуть меню' : 'Открыть меню');
 }
 compactMenu.addEventListener('change', syncSidebar);
+if (localStorage.getItem('levelline:menu-collapsed') === '1') document.body.classList.add('menu-collapsed');
 const SKYLINE = `<svg class="side-city" viewBox="0 0 256 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="#C9B6EC" opacity=".55"><rect x="0" y="118" width="26" height="92"/><rect x="40" y="92" width="28" height="118"/><rect x="80" y="66" width="26" height="144"/><rect x="150" y="104" width="22" height="106"/><rect x="186" y="128" width="24" height="82"/><rect x="214" y="62" width="22" height="148"/><rect x="236" y="108" width="20" height="102"/></g><g fill="#B99BE8" opacity=".75"><path d="M124 210V58l6-10V20l2-14 2 14v28l6 10v152z"/><rect x="104" y="118" width="18" height="92"/><rect x="176" y="150" width="30" height="60"/><rect x="12" y="150" width="22" height="60"/></g><path class="city-snow" fill="url(#city-snow)" d="M0 210V190 C8.0 179.5 32.0 176.4 40.0 188.5 C51.1 179.8 84.6 179.4 95.7 186.7 C104.9 177.3 132.6 179.6 141.8 187.2 C157.6 178.5 204.9 179.8 220.7 187.8 C227.7 176.6 248.9 179.6 256.0 190.0 V210Z"/><defs><linearGradient id="city-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E4E7F8"/></linearGradient></defs></svg>`;
 function shell(content, opts = {}) {
   const u = me(), r = route(), path = r.parts.join('/');
@@ -442,7 +443,7 @@ function bellMenu(btn) {
 const MAINACT = {
   'modal-close': () => closeModal(),
   'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
-  'menu': () => { document.body.classList.toggle(compactMenu.matches ? 'menu-open' : 'menu-collapsed'); syncSidebar(); },
+  'menu': () => { if (compactMenu.matches) document.body.classList.toggle('menu-open'); else localStorage.setItem('levelline:menu-collapsed', document.body.classList.toggle('menu-collapsed') ? '1' : ''); syncSidebar(); },
   'recover-other': () => { recoveryEmail = ''; location.hash = '#/recover'; render(); },
   'logout': async () => {
     draftsForget(me()?.id);
