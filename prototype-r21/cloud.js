@@ -24,6 +24,7 @@ function cloudExercise(original) {
       if (type === 'gap_select') {
         equal('g', [norm(selCorrect(raw))], 'text');
         rules.at(-1).show = selCorrect(raw);
+        if (gapTries(raw) === 2) rules.at(-1).tries = 2;
         return '[' + mixed(selOpts(raw).map(option => option.t)).join('/') + ']';
       }
       equal('g', raw.split('/').map(norm), raw.trim() ? 'text' : 'any');
@@ -41,10 +42,25 @@ function cloudExercise(original) {
     data.points = (data.points || []).map(({ x, y, a }) => { equal('g', String(a || '').split('/').map(norm), String(a || '').trim() ? 'text' : 'any'); return { x, y }; });
   } else if (ex.type === 'truefalse') {
     data.items = data.items.map(({ s, v }) => { equal('s', v); return { s }; });
+  } else if (ex.type === 'pic_drag') {
+    const bank = data.bank = wordBank(original);
+    data.items = data.items.map(({ img, w }) => { equal('p', bank.map((word, i) => norm(word) === norm(w) ? i : -1).filter(i => i >= 0), 'member'); return { img }; });
+  } else if (ex.type === 'pic_input' || ex.type === 'pic_select') {
+    const pick = ex.type === 'pic_select';
+    if (pick) { const words = picWords(original); data.opts = shuffle(words, ex.id, false).map(i => words[i]); }
+    data.items = data.items.map(({ img }, i) => {
+      const key = T[ex.type].answers(original, i);
+      equal('g', key.list.map(norm), 'text');
+      rules.at(-1).show = key.show;
+      if (key.tries === 2) rules.at(-1).tries = 2;
+      return { img };
+    });
   } else if (ex.type === 'match') {
     const right = shuffle(data.pairs, ex.id);
     data.pairs = data.pairs.map(([left], i, pairs) => {
-      equal('m', right.indexOf(i));
+      // The same translation written twice: either card is right.
+      const fits = matchFits(pairs, i).map(r => right.indexOf(r));
+      if (fits.length > 1) equal('m', fits, 'member'); else equal('m', fits[0]);
       return [left, pairs[right[i]][1]];
     });
   } else if (ex.type === 'order_text') {
@@ -152,10 +168,43 @@ function cloudError(error) {
   if (/jwt|refresh token|session/i.test(text) || error?.status === 401) return 'Сессия закончилась. Войдите снова.';
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Нет интернета. Проверьте подключение и попробуйте снова.';
   if (/fetch|network|load failed|timeout|aborted/i.test(text) || error?.name === 'AuthRetryableFetchError') return 'Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.';
-  if (error?.status >= 500) return 'Сервер временно недоступен. Попробуйте через минуту.';
+  if (serverBusy(error) || error?.status >= 500) return 'Сервер временно недоступен. Попробуйте через минуту.';
   console.warn('Level Line error', error);
   return 'Что-то пошло не так. Попробуйте ещё раз.' + (code ? ` (${code})` : '');
 }
+
+/* The server refused before doing anything (too busy, the query was cancelled): any request may be sent again. */
+const BUSY_CODES = new Set(['PGRST000', 'PGRST001', 'PGRST002', 'PGRST003', '57014', '55P03', '40P01', '53300', '53400', '57P03']);
+const serverBusy = error => BUSY_CODES.has(error?.code) || error?.status === 503;
+/* No answer came: the server may or may not have done the work. Only requests that are safe to repeat go again. */
+const answerLost = error => !serverBusy(error) && (error?.code === 'request_timeout' || error?.name === 'AuthRetryableFetchError'
+  || [502, 504, 520, 521, 522, 523, 524].includes(error?.status) || [502, 504].includes(Number(error?.statusCode))
+  || /failed to fetch|fetch failed|networkerror|network request|load failed|timeout|aborted/i.test(error?.message || ''));
+const pause = ms => new Promise(done => setTimeout(done, ms));
+async function withRetry(run, { repeatable = false, times = 2, within = 20000 } = {}) {
+  const began = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    try { return await run(attempt); }
+    catch (error) {
+      const again = serverBusy(error) || (repeatable && answerLost(error));
+      if (!again || attempt >= times || Date.now() - began > within || navigator.onLine === false) throw error;
+      await pause(800 * 2 ** attempt + Math.random() * 1200);
+    }
+  }
+}
+/* A request that hangs forever would block the button that sent it. Files get time according to their size. */
+function timedFetch(input, init = {}) {
+  let size = 0;
+  if (init.body instanceof FormData) for (const part of init.body.values()) size += part?.size || 0;
+  else size = init.body?.size || 0;
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(new DOMException('request timeout', 'TimeoutError')), 25000 + size / 15);
+  init.signal?.addEventListener('abort', () => stop.abort(init.signal.reason), { once: true });
+  return fetch(input, { ...init, signal: stop.signal });
+}
+/* The same data whatever the order of the keys (the database keeps its own order). */
+const sameData = value => JSON.stringify(value, (_, x) => x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
 
 /* The Supabase library comes from a CDN. If one CDN is slow or blocked, try the next one. */
 const SUPABASE_CDNS = [
@@ -175,11 +224,15 @@ async function loadSupabase() {
 
 async function openCloud() {
   const { createClient } = await loadSupabase();
-  const client = createClient('https://izquloyftswhpxkkdvoa.supabase.co', 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D');
+  const client = createClient('https://izquloyftswhpxkkdvoa.supabase.co', 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D',
+    { global: { fetch: timedFetch } });
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_template', 'prototype_lesson_answers']);
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution']);
+  // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
+  // a repeated wrong answer would cost the student one more try.
+  const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_name', 'prototype_comment']);
   // Answers of cold lessons the teacher has opened ("cid|lid" -> { answers, comments }), kept across refreshes.
   const coldLoaded = new Map(), coldLoading = new Map();
   function mergeCold(state, key, data) {
@@ -189,13 +242,22 @@ async function openCloud() {
   }
   const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('level-line-sync') : null;
   const rpc = async (method, args) => {
-    const data = value(await client.rpc(method, args));
+    const data = await withRetry(async () => {
+      const { data, error, status } = await client.rpc(method, args);
+      if (error) { error.status ??= status; throw error; }
+      return data;
+    }, { repeatable: REPEATABLE.has(method), times: method === 'prototype_version' ? 0 : 2 }).catch(error => {
+      // The work may have been done although no answer came: read the state again at the next chance.
+      if (!READS.has(method) && answerLost(error)) seenMark = null;
+      throw error;
+    });
     if (!READS.has(method)) tabs?.postMessage('changed');
     return data;
   };
   const redirect = new URL(location.pathname, location.origin).href;
   let actor = null, requestedRole = null, revision = 0, savedWorkspace = '', savedPersonal = '', saving = Promise.resolve();
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
+  let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSave = '';
   const mediaCache = new Map();
 
   function personal(state, id) {
@@ -229,19 +291,23 @@ async function openCloud() {
     || error?.status === 401 || /jwt|refresh token|confirm your email/i.test(error?.message || '');
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
-    actor = null; requestedRole = null; conflict = false; S = cloudBlank();
+    actor = null; requestedRole = null; conflict = false; S = cloudBlank(); saveSettled();
     sessionEnded = true; seenMark = null; coldLoaded.clear();
     savedWorkspace = savedPersonal = '';
   }
 
   /* Background sync asks the server a tiny question first: has anything I can see changed?
-     The full state is downloaded only when the answer is yes, and at least every 5 minutes. */
+     The full state is downloaded only when the answer is yes, and now and then (12 to 18 minutes) to be safe.
+     When the server does not answer the question, the heavy download is not even tried. */
   let seenMark = null, lastFull = 0;
+  const fullEvery = (12 + Math.random() * 6) * 60000;
   if (tabs) tabs.onmessage = () => { seenMark = null; };
   async function changed() {
-    if (!actor || seenMark == null || Date.now() - lastFull > 300000) return true;
-    try { return (await rpc('prototype_version')) !== seenMark; }
-    catch { return true; }
+    if (!actor) return true;
+    let mark;
+    try { mark = await rpc('prototype_version'); }
+    catch (error) { if (deadSession(error)) return true; throw error; }
+    return mark !== seenMark || Date.now() - lastFull > fullEvery;
   }
 
   async function refresh() {
@@ -266,13 +332,43 @@ async function openCloud() {
         if (userError ? deadSession(userError) : !data?.user || !data.user.email_confirmed_at) { await dropSession(); return; }
         throw error;
       }
-      if (actor && (queued || conflict)) return;
+      if (actor && (queued || conflict || unsavedWork)) return;  // never replace work that is not saved yet
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
       seenMark = mark; lastFull = Date.now();
     })();
     refreshInFlight = pending;
     try { await pending; } finally { refreshInFlight = null; }
+  }
+
+  /* Work that could not be saved because of the connection stays on the page and is saved again by itself. */
+  function saveSettled() { unsavedWork = false; saveTries = 0; lostSave = ''; clearTimeout(saveTimer); }
+  function saveLater() {
+    unsavedWork = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!unsavedWork || conflict) return;
+      persist().then(() => toast('Изменения сохранены', 'ok'), error => {
+        if (error?.code === '40001') showConflict(); else if (!isTemporary(error)) toast(cloudError(error), 'err');
+      });
+    }, Math.min(120000, 8000 * 2 ** Math.min(saveTries++, 4)) * (.8 + Math.random() * .4));
+  }
+  const isTemporary = error => serverBusy(error) || answerLost(error) || error?.status === 429;
+  window.addEventListener('online', () => { if (unsavedWork) { saveTries = 0; saveLater(); } });
+  async function saveWorkspace(workspace) {
+    try {
+      revision = await rpc('prototype_save', { p_revision: revision, p_content: JSON.parse(workspace) });
+    } catch (error) {
+      if (answerLost(error)) lostSave = workspace;
+      if (error.code !== '40001' || !lostSave) throw error;
+      // "Changed elsewhere" may be our own save whose answer was lost: compare before asking the teacher.
+      const state = await rpc('prototype_state');
+      if (!state.teacher || sameData(cloudWorkspace({ ...cloudBlank(), ...state })) !== sameData(JSON.parse(lostSave))) throw error;
+      revision = state.revision;
+      if (workspace !== lostSave) revision = await rpc('prototype_save', { p_revision: revision, p_content: JSON.parse(workspace) });
+    }
+    lostSave = '';
+    savedWorkspace = workspace;
   }
 
   function persist() {
@@ -284,22 +380,25 @@ async function openCloud() {
     queued++;
     const task = saving.then(async () => {
       if (owner !== actor) return;
-      if (workspace && workspace !== savedWorkspace) {
-        revision = await rpc('prototype_save', { p_revision: revision, p_content: JSON.parse(workspace) });
-        savedWorkspace = workspace;
-      }
+      if (workspace && workspace !== savedWorkspace) await saveWorkspace(workspace);
       if (own !== savedPersonal) {
         await rpc('prototype_save_personal', { p_content: JSON.parse(own) });
         savedPersonal = own;
       }
+      if (queued <= 1) saveSettled();  // nothing newer is waiting
     });
-    saving = task.catch(error => { if (error.code === '40001') conflict = true; });
+    saving = task.catch(error => {
+      if (error.code === '40001') { saveSettled(); conflict = true; }
+      else if (isTemporary(error)) saveLater();
+      else if (queued <= 1) saveSettled();
+    });
     return task.finally(() => { queued--; });
   }
 
   return {
     actor: () => actor,
     hasConflict: () => conflict,
+    temporary: isTemporary,
     async resolveConflict(keepMine) {
       await saving.catch(() => {});
       const mine = keepMine ? JSON.stringify(cloudWorkspace(S)) : '';
@@ -319,7 +418,14 @@ async function openCloud() {
       const name = `${actor}/${crypto.randomUUID().replace(/-/g, '')}.${ext}`;
       const contentType = (blob.type || 'application/octet-stream').split(';')[0];
       uploading++;
-      try { value(await client.storage.from(bucket).upload(name, blob, { contentType, cacheControl: '31536000', upsert: false })); }
+      try {
+        await withRetry(async attempt => {
+          const { error } = await client.storage.from(bucket).upload(name, blob, { contentType, cacheControl: '31536000', upsert: false });
+          // The first try got through although its answer was lost.
+          if (error && attempt && (Number(error.statusCode || error.status) === 409 || /already exists|duplicate/i.test(error.message || ''))) return;
+          if (error) throw error;
+        }, { repeatable: true, within: 60000 });
+      }
       finally { uploading--; }
       return bucket === 'lesson-media' ? client.storage.from(bucket).getPublicUrl(name).data.publicUrl : `storage:${bucket}/${name}`;
     },
@@ -328,7 +434,7 @@ async function openCloud() {
       if (hit && hit.until > Date.now()) return hit.url;
       const [, bucket, path] = ref.match(/^storage:([a-z-]+)\/(.+)$/) || [];
       if (!bucket) return ref;
-      const { signedUrl } = value(await client.storage.from(bucket).createSignedUrl(path, 3600));
+      const { signedUrl } = await withRetry(async () => value(await client.storage.from(bucket).createSignedUrl(path, 3600)), { repeatable: true });
       mediaCache.set(ref, { url: signedUrl, until: Date.now() + 50 * 60000 });
       return signedUrl;
     },
@@ -336,8 +442,8 @@ async function openCloud() {
     takeSessionEnded() { const ended = sessionEnded; sessionEnded = false; return ended; },
     requestedRole: () => requestedRole,
     refresh, persist,
-    busy: () => Boolean(queued) || conflict,
-    unsaved: () => Boolean(queued) || uploading > 0,
+    busy: () => Boolean(queued) || conflict || unsavedWork,
+    unsaved: () => Boolean(queued) || uploading > 0 || unsavedWork,
     authChanged(handler) {
       client.auth.onAuthStateChange(event => {
         if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY'].includes(event)) setTimeout(() => handler(event), 0);
@@ -349,8 +455,9 @@ async function openCloud() {
       for (let attempt = 0; ; attempt++) {
         const { error } = await client.auth.signInWithPassword({ email, password });
         if (!error) break;
-        const busy = error.status === 429 || error.code === 'over_request_rate_limit';
-        if (!busy || attempt >= 6) value({ error });
+        const crowd = error.status === 429 || error.code === 'over_request_rate_limit';
+        const weak = serverBusy(error) || answerLost(error);
+        if (!(crowd && attempt < 6 || weak && attempt < 2 && navigator.onLine !== false)) value({ error });
         onWait?.();
         await new Promise(r => setTimeout(r, 3000 + attempt * 2000 + Math.random() * 5000));
       }
@@ -386,11 +493,13 @@ async function openCloud() {
     },
     async signOut() {
       await saving;
+      if (unsavedWork) await persist().catch(() => {});  // the last chance to save
       try { value(await client.auth.signOut()); }
       catch { await client.auth.signOut({ scope: 'local' }).catch(() => {}); }
       actor = null;
       requestedRole = null;
       conflict = false;
+      saveSettled();
       S = cloudBlank();
     },
     async resetPassword(email) { value(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },
@@ -407,7 +516,6 @@ async function openCloud() {
     },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
     async rating(cid) { return rpc('prototype_class_rating', { p_class: cid }); },
-    async template(id) { return rpc('prototype_template', { p_id: id }); },
     async enroll(group, email = null, student = null, remove = false) {
       await persist();
       const added = await rpc('prototype_enroll', { p_class: group, p_email: email, p_student: student, p_remove: remove });
@@ -419,6 +527,9 @@ async function openCloud() {
     async submit(cid, lid, ex, answer) { return rpc('prototype_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
     async gapTextTry(cid, lid, ex, gap, text) {
       return rpc('prototype_gap_text_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_text: text });
+    },
+    async itemTry(cid, lid, ex, item, value) {
+      return rpc('prototype_item_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_item: item, p_value: value });
     },
     async gapTry(cid, lid, ex, gap, word) {
       return rpc('prototype_gap_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_gap: gap, p_word: word });

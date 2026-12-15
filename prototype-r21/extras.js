@@ -140,6 +140,28 @@ function wireVideoQuizzes(root = document) {
 new MutationObserver(records => { for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) wireVideoQuizzes(n.parentNode || n); })
   .observe(document.documentElement, { childList: true, subtree: true });
 
+/* ---------- Link button: text and a button that opens another site in a new tab ---------- */
+const webLink = u => {
+  let s = String(u || '').trim();
+  if (s && !/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  try { const url = new URL(s); return /^https?:$/.test(url.protocol) && url.hostname.includes('.') ? url.href : ''; } catch { return ''; }
+};
+T.link = {
+  label: 'Ссылка', icon: 'link', info: true,
+  def: () => ({ text: '', url: '', button: '' }),
+  render: (ex, st) => {
+    const { text, button } = ex.data, url = webLink(ex.data.url);
+    if (!url) return emptyBox('link', 'Ссылка ещё не добавлена', st.ctx.teacher ? (ex.data.url ? 'Адрес написан с ошибкой. Проверьте его в редакторе.' : 'Вставьте адрес сайта в редакторе.') : 'Учитель скоро добавит ссылку.');
+    return `<div class="link-card">${String(text || '').trim() ? `<p class="txt">${richText(text, linkText)}</p>` : ''}<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${button ? `<span translate="no">${esc(button)}</span>` : '<span>Перейти по ссылке</span>'}<span class="sr"> (откроется в новой вкладке)</span></a><span class="link-host" translate="no">${esc(new URL(url).hostname.replace(/^www\./, ''))}</span></div>`;
+  },
+  editor: ex => `<label class="label" for="ln-url">Адрес сайта</label><input class="input" id="ln-url" name="url" inputmode="url" autocomplete="off" value="${esc(ex.data.url)}" placeholder="https://quizlet.com/…">
+    ${ex.data.url && !webLink(ex.data.url) ? '<p class="small" style="color:var(--bad)">Адрес написан с ошибкой. Проверьте его.</p>' : ''}
+    <div class="field mt"><span class="label">Текст над кнопкой</span>${richField('text', ex.data.text, tr('Текст над кнопкой'), 3)}</div>
+    <div class="field"><label class="label" for="ln-btn">Надпись на кнопке</label><input class="input" id="ln-btn" name="button" maxlength="60" value="${esc(ex.data.button || '')}" placeholder="Перейти по ссылке"></div>
+    <div class="hint">Сайт откроется в новой вкладке, урок останется открытым.</div>`,
+  read: f => ({ url: f.url.value.trim(), text: f.text.value, button: f.button.value.trim() }),
+};
+
 /* ---------- PDF document ---------- */
 T.pdf = {
   label: 'PDF-документ', icon: 'fileText', info: true,
@@ -167,20 +189,26 @@ function embedFrom(input, hosts) {
     return u.href;
   } catch { return null; }
 }
-function embedType(label, icon, hosts, help, toEmbed) {
+/* slides: the page is a 16:9 slide, so the window keeps that shape on every screen (a long page can ask for a tall window). */
+const embedHeight = (ex, slides) => slides && (+ex.data.height || 0) < 800 ? '' : ` style="height:${Math.max(240, Math.min(900, +ex.data.height || 480))}px"`;
+const embedFrame = (url, ex, label, slides) => {
+  const height = embedHeight(ex, slides);
+  return `<div class="embed-box${height ? '' : ' fit'}"${height}><div class="embed-in"><iframe src="${esc(url)}" loading="lazy" allowfullscreen allow="fullscreen; autoplay" referrerpolicy="strict-origin-when-cross-origin" title="${esc(ex.title || label)}"></iframe><button type="button" class="btn icon embed-close" data-act="embed-close" aria-label="Закрыть">${I('x')}</button></div></div>`;
+};
+function embedType(label, icon, hosts, help, toEmbed, slides = false) {
   return {
-    label, icon, info: true,
+    label, icon, info: true, hosts,
     def: () => ({ code: '', height: 480 }),
     render: ex => {
       const url = embedFrom(ex.data.code, hosts);
       if (!url) return emptyBox(icon, `${label}: ещё не добавлено`, 'Учитель скоро добавит задание.');
       const frame = toEmbed(url);
       return frame
-        ? `<div class="embed-box" style="height:${Math.max(240, Math.min(900, +ex.data.height || 480))}px"><iframe src="${esc(frame)}" loading="lazy" allowfullscreen allow="fullscreen; autoplay" referrerpolicy="strict-origin-when-cross-origin" title="${esc(ex.title || label)}"></iframe></div><div class="row mt-s"><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">${I('right', 's16')} Открыть в новой вкладке</a></div>`
+        ? `${embedFrame(frame, ex, label, slides)}<div class="row wrap gap-s mt-s"><button type="button" class="btn sm" data-act="embed-full">${I('maximize', 's16')} На весь экран</button><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">${I('right', 's16')} Открыть в новой вкладке</a></div>`
         : `<div class="panel soft row"><div class="ibox">${I(icon)}</div><div class="grow small">Это задание открывается на сайте ${esc(label)}.</div><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Открыть</a></div>`;
     },
     editor: ex => `<div class="field"><label class="label" for="em-code">Ссылка или код встраивания</label><textarea class="input" id="em-code" name="code" rows="3" placeholder="&lt;iframe src=&quot;https://…&quot;&gt;&lt;/iframe&gt; или https://…">${esc(ex.data.code)}</textarea><div class="hint">${help}</div></div>
-      <div class="field"><label class="label" for="em-h">Высота окна</label><select class="input" id="em-h" name="height">${[[360, 'Низкое'], [480, 'Среднее'], [640, 'Высокое'], [800, 'Очень высокое']].map(([v, l]) => `<option value="${v}" ${+ex.data.height === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label class="label" for="em-h">Высота окна</label><select class="input" id="em-h" name="height">${(slides ? [[480, 'По размеру слайда'], [800, 'Длинная страница']] : [[360, 'Низкое'], [480, 'Среднее'], [640, 'Высокое'], [800, 'Очень высокое']]).map(([v, l]) => `<option value="${v}" ${+ex.data.height === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${ex.data.code && !embedFrom(ex.data.code, hosts) ? `<p class="small" style="color:var(--bad)">Ссылка не похожа на ${esc(label)}. Проверьте адрес.</p>` : ''}`,
     read: f => ({ code: f.code.value.trim(), height: +f.height.value || 480 }),
   };
@@ -190,7 +218,51 @@ T.wordwall = embedType('Wordwall', 'grid', ['wordwall.net'],
   url => /\/embed\//.test(new URL(url).pathname) ? url : null);
 T.genially = embedType('Genially', 'layers', ['genial.ly', 'genially.com'],
   'В Genially нажмите «Поделиться» и скопируйте ссылку или код встраивания.',
-  url => { const u = new URL(url); return /^view\./.test(u.hostname) || /\/embed\//.test(u.pathname) ? url : null; });
+  url => { const u = new URL(url); return /^view\./.test(u.hostname) || /\/embed\//.test(u.pathname) ? url : null; }, true);
+/* Quizlet: any link to a set opens as its own window (cards, or the game named in the link). */
+T.quizlet = embedType('Quizlet', 'cards', ['quizlet.com'],
+  'Скопируйте ссылку на набор Quizlet. Откроются карточки, а если в ссылке есть match, test или learn, то эта игра. Набор должен быть доступен всем.',
+  url => {
+    const u = new URL(url), id = (u.pathname.match(/\/(\d{6,})(?=\/|$)/) || [])[1]; if (!id) return null;
+    const mode = (u.pathname.match(/\/(match|test|learn|spell)(?=\/|$)/) || [])[1] || 'flashcards', by = u.searchParams.get('i');
+    return `https://quizlet.com/${id}/${mode}/embed?${by ? `i=${encodeURIComponent(by)}&` : ''}x=1jj1`;
+  });
+T.miro = embedType('Miro', 'board', ['miro.com'],
+  'В Miro откройте доступ к доске по ссылке («Anyone with the link») и скопируйте ссылку.',
+  url => {
+    const u = new URL(url), id = (u.pathname.match(/^\/app\/(?:board|live-embed|embed)\/([\w=-]+)/) || [])[1]; if (!id) return null;
+    // A link to one object of the board, or with a chosen part of it, opens there; otherwise Miro decides.
+    const place = ['moveToViewport', 'moveToWidget'].filter(k => u.searchParams.get(k)).map(k => `&${k}=${encodeURIComponent(u.searchParams.get(k))}`).join('');
+    return `https://miro.com/app/live-embed/${id}/?embedMode=view_only_without_ui${place}`;
+  });
+T.learningapps = embedType('LearningApps', 'puzzle', ['learningapps.org'],
+  'Скопируйте ссылку на задание LearningApps.',
+  url => {
+    const u = new URL(url), v = u.searchParams.get('v'), app = u.searchParams.get('app') || (u.pathname.match(/^\/(?:view)?(\d+)$/) || [])[1];
+    return v ? `https://learningapps.org/watch?v=${encodeURIComponent(v)}` : app ? `https://learningapps.org/watch?app=${encodeURIComponent(app)}` : null;
+  });
+/* iSLCollective: a video that stops and asks questions. Only its own window is allowed inside other sites, and it needs just the number of the lesson. */
+T.islcollective = embedType('iSLCollective', 'video', ['islcollective.com'],
+  'Скопируйте ссылку на видеоурок iSLCollective.',
+  url => {
+    const u = new URL(url), id = (u.pathname.match(/^\/english-esl-video-lessons\/(?:.*\/)?(\d{4,})\/?$/) || [])[1];
+    return id ? `https://en.islcollective.com/english-esl-video-lessons/embed/${id}` : null;
+  });
+const EMBED_TYPES = ['wordwall', 'genially', 'quizlet', 'miro', 'learningapps', 'islcollective'];
+/* Full screen. Android turns a slide to landscape by itself; iPhone has no full screen for a part of a page, so there the window goes over the page. */
+function embedOpen(box) {
+  const over = () => { if (box.showPopover) { box.popover = 'manual'; box.showPopover(); } };
+  box.classList.add('full');
+  if (!box.requestFullscreen) return over();
+  box.requestFullscreen().then(() => { if (box.classList.contains('fit')) screen.orientation?.lock?.('landscape').catch(() => {}); }, over);
+}
+function embedClose(box) {
+  if (document.fullscreenElement === box) document.exitFullscreen();
+  if (box.popover) { box.hidePopover(); box.popover = null; }
+  box.classList.remove('full');
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) $$('.embed-box.full').forEach(embedClose); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.embed-box.full').forEach(embedClose); });
 
 /* ---------- Labelled picture (diagram) ---------- */
 T.diagram = {
@@ -229,6 +301,8 @@ document.addEventListener('click', e => {
 
 /* ---------- actions ---------- */
 const EXTRAACT = {
+  'embed-full': el => embedOpen(el.closest('.row').previousElementSibling),
+  'embed-close': el => embedClose(el.closest('.embed-box')),
   'tt-start': el => { const k = kOf(el); if (!k) return; timerSet(k, Date.now()); TIMER_FIRED.delete(k); refreshEx(k); },
   'vq-opt': el => {
     const k = kOf(el), entry = REG[k]; if (!entry) return;
@@ -239,6 +313,7 @@ const EXTRAACT = {
     el.closest('.opts').querySelectorAll('[data-act="vq-opt"]').forEach(b => { const on = s.includes(+b.dataset.o); b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); });
   },
   'vq-seek': el => { const box = el.closest('[data-vq]'); const state = box && VQ.get(box); const t = +el.dataset.t; if (state?.seek) { state.last = Math.max(0, t - 0.5); state.seek(Math.max(0, t - 0.5)); box.querySelector('.ratio')?.scrollIntoView({ block: 'nearest' }); } },
+  'pic-del': el => { edRead(); ED.ex.data.items.splice(+el.dataset.i, 1); render(); },
   'dg-del': el => { edRead(); ED.ex.data.points.splice(+el.dataset.i, 1); render(); },
 };
 
@@ -250,4 +325,4 @@ setA = function (k, ctx, value) { timerSet(k, 0); return _setA(k, ctx, value); }
 TEMPLATE_GROUPS.splice(TEMPLATE_GROUPS.findIndex(([g]) => g === 'Скоро'), 1);
 TEMPLATE_GROUPS.find(([g]) => g === 'Тесты')[1].push('test_timed');
 TEMPLATE_GROUPS.find(([g]) => g === 'Медиа')[1].push('video_quiz', 'pdf', 'diagram');
-TEMPLATE_GROUPS.push(['Встроить с других сайтов', ['wordwall', 'genially']]);
+TEMPLATE_GROUPS.push(['Встроить с других сайтов', EMBED_TYPES]);

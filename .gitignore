@@ -4,3 +4,7 @@ loadtest-report-*.json
 .ua/
 .understand-anything/
 .claude/settings.local.json
+# Edvibe transfer: downloaded lessons, media and videos stay on this computer
+tools/edvibe/data/*
+!tools/edvibe/data/ents.json
+!tools/edvibe/data/marathon.json

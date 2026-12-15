@@ -10,10 +10,10 @@ function route() {
 }
 const NAV = {
   teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
-  student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson|s/path'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
+  student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson'], ['#/s/path', 'map', 'Мой путь', 's/path', 'Путь'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
 // Bottom bar on phones: five items, the rest stay in the side menu.
-const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/materials', '#/s/words', '#/s/rating', '#/settings'] };
+const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/path', '#/s/words', '#/s/rating', '#/settings'] };
 function navCount(n) {
   const u = me();
   if (u.role === 'teacher' && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
@@ -38,6 +38,7 @@ function syncSidebar() {
 compactMenu.addEventListener('change', syncSidebar);
 if (localStorage.getItem('levelline:menu-collapsed') === '1') document.body.classList.add('menu-collapsed');
 const SKYLINE = `<svg class="side-city" viewBox="0 0 256 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="#C9B6EC" opacity=".55"><rect x="0" y="118" width="26" height="92"/><rect x="40" y="92" width="28" height="118"/><rect x="80" y="66" width="26" height="144"/><rect x="150" y="104" width="22" height="106"/><rect x="186" y="128" width="24" height="82"/><rect x="214" y="62" width="22" height="148"/><rect x="236" y="108" width="20" height="102"/></g><g fill="#B99BE8" opacity=".75"><path d="M124 210V58l6-10V20l2-14 2 14v28l6 10v152z"/><rect x="104" y="118" width="18" height="92"/><rect x="176" y="150" width="30" height="60"/><rect x="12" y="150" width="22" height="60"/></g><path class="city-snow" fill="url(#city-snow)" d="M0 210V190 C8.0 179.5 32.0 176.4 40.0 188.5 C51.1 179.8 84.6 179.4 95.7 186.7 C104.9 177.3 132.6 179.6 141.8 187.2 C157.6 178.5 204.9 179.8 220.7 187.8 C227.7 176.6 248.9 179.6 256.0 190.0 V210Z"/><defs><linearGradient id="city-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E4E7F8"/></linearGradient></defs></svg>`;
+let lessonBack = '#/s/home'; // the page the student opened the lesson from
 function shell(content, opts = {}) {
   const u = me(), r = route(), path = r.parts.join('/');
   const unread = (S.notifications[u.id] || []).filter(n => !n.read).length;
@@ -46,14 +47,16 @@ function shell(content, opts = {}) {
   const expanded = sidebarExpanded();
   const first = esc(u.name.split(' ')[0] || u.name);
   const bottom = BOTTOM[u.role].map(h => NAV[u.role].find(n => n !== '-' && n[0] === h)).filter(Boolean);
-  return `<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button><span class="top-logo">${logo()}</span>
+  // Inside a lesson a phone shows only this bar: back and the name of the lesson. The menus are hidden in styles.css (body.in-lesson).
+  const bar = opts.lesson ? `<header class="lesson-bar"><a class="btn icon ghost" href="${esc(lessonBack)}" aria-label="Выйти из урока">${I('left', 's24')}</a><span class="lesson-bar-title" translate="no">${esc(opts.lesson)}</span>${LP ? lionMini() : ''}</header>` : '';
+  return `${bar}<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button><span class="top-logo">${logo()}</span>
     <div class="top-search search"><label class="sr" for="top-q">Поиск</label>${I('search')}<input class="input" id="top-q" type="search" autocomplete="off" placeholder="${u.role === 'teacher' ? 'Поиск классов, учеников, уроков…' : 'Поиск уроков, слов, материалов…'}" aria-controls="top-results" aria-expanded="false"><div class="top-results" id="top-results" role="listbox" hidden></div></div><span class="grow"></span>
     <button class="btn icon ghost top-bell" data-act="bell" aria-label="Уведомления${unread ? `, новых: ${unread}` : ''}" title="Уведомления">${I('bell', 's24')}${unread ? '<span class="dot" aria-hidden="true"></span>' : ''}</button>
     <button type="button" class="top-me" data-act="me-menu" aria-haspopup="menu" aria-label="Профиль: ${esc(u.name)}">${avatar(u)}<span class="top-me-text"><b>${first}</b><span>${u.role === 'teacher' ? 'Учитель' : 'Ученик'}</span></span>${I('down', 's16')}</button></header>
   <div class="scrim" data-act="menu"></div>
   <aside class="side" id="main-sidebar" aria-label="Главное меню" ${expanded ? '' : 'inert'}><div class="side-logo">${logo()}</div><nav class="side-nav">${NAV[u.role].map(item).join('')}</nav>${SKYLINE}</aside>
-  <main class="main" id="main"><div class="page ${opts.wide ? 'wide' : ''}">${content}</div></main>
-  <nav class="bottom-nav" aria-label="Нижнее меню">${bottom.map(n => { const on = isOn(n), cnt = navCount(n); return `<a class="${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}><span class="bn-ic">${I(n[1], 's24')}${cnt ? `<span class="count">${cnt}</span>` : ''}</span><span>${n[2]}</span></a>`; }).join('')}</nav>`;
+  <main class="main" id="main"><div class="page ${opts.wide ? 'wide' : ''}${opts.wide === 'full' ? ' stretch' : ''}">${content}</div></main>
+  <nav class="bottom-nav" aria-label="Нижнее меню">${bottom.map(n => { const on = isOn(n), cnt = navCount(n); return `<a class="${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}><span class="bn-ic">${I(n[1], 's24')}${cnt ? `<span class="count">${cnt}</span>` : ''}</span><span>${n[4] || n[2]}</span></a>`; }).join('')}</nav>`;
 }
 
 /* ---------- auth pages ---------- */
@@ -315,7 +318,7 @@ function goToCabinet() {
 let lastPath = '';
 /* The site is closed for now: only the owner's account may use it. The address is kept as a SHA-256 hash,
    so it is not readable in the site's code. Everyone else sees a short "closed" page. Set on: false to reopen. */
-const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3'],
+const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3', '1e08325d550a0d139a997471289cc08932e0313e76b01c2811ddba0cdfeac6cd'],
   // The sign-in page is hidden too. The owner opens it once per browser with a secret link #/open/<key>;
   // only the key's SHA-256 hash is in the code.
   key: '658135883736034040a97be11c4ffd0508f6d10f13cb517064b9a04fdb738fac' };
@@ -354,7 +357,7 @@ function render() {
   const prefLang = u && S?.prefs?.[u.id]?.lang;
   if (prefLang && prefLang !== LANG && Object.hasOwn(LANGS, prefLang) && !sessionStorage.getItem('levelline:lang-sync')) { sessionStorage.setItem('levelline:lang-sync', '1'); setLang(prefLang); return; }
   if (p[0] !== 's' || p[1] !== 'lesson') LP = null;
-  document.body.classList.remove('menu-open');
+  document.body.classList.remove('menu-open', 'in-lesson');
   if (!u) {
     if (p[0] === 'teacher-access' && LL_CLOUD) AUI.loginRole = 'teacher';
     if (p[0] !== 'login' && p[0] !== 'register' && !(LL_CLOUD && ['recover','verify'].includes(p[0]))) { location.hash = '#/login'; return; }
@@ -383,16 +386,20 @@ function render() {
   else if (k === 's/materials') { html = viewSMaterials(r.q); title = 'Материалы'; }
   else if (k === 's/home') { html = viewSHome(); title = 'Главная'; }
   else if (p[0] === 's' && p[1] === 'lesson') { html = viewSLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
-  else if (p[0] === 's' && p[1] === 'path') { html = viewSPath(p[2]); title = 'Мой путь'; }
+  else if (p[0] === 's' && p[1] === 'path') { html = viewSPath(p[2]); after = pathAfter; title = 'Мой путь'; }
   else if (k === 's/words') { html = viewWords(); after = wordsAfter; title = 'Мои слова'; }
-  else if (k === 's/games') { html = viewGames(); after = gamesAfter; wide = true; title = 'Игры'; }
+  else if (k === 's/games') { html = viewGames(); after = gamesAfter; wide = 'full'; title = 'Игры'; }
   else if (k === 'settings') { html = viewSettings(); after = settingsAfter; title = 'Профиль'; }
   else html = emptyBox('inbox', 'Страница не найдена', 'Проверьте адрес или вернитесь в кабинет.', `<a class="btn primary mt" href="#/">На главную</a>`);
   document.title = (title ? title + ' · ' : '') + 'Level Line';
+  const lesson = p[0] === 's' && p[1] === 'lesson' ? title || 'Урок' : '';
+  if (!lesson && u.role === 'student') lessonBack = location.hash;
+  document.body.classList.toggle('in-lesson', !!lesson);
   document.body.classList.toggle('full', full);
-  app.innerHTML = full ? html : shell(html, { wide });
+  app.innerHTML = full ? html : shell(html, { wide, lesson });
   after && after();
   if (!full) { searchAfter(); mountFlags(); }
+  lionMount();
   mountSnow();
   const pageKey = r.q.s == null ? r.path : `${r.path}?s=${r.q.s}`;
   if (pageKey !== lastPath) { window.scrollTo(0, 0); lastPath = pageKey; app.classList.add('enter'); clearTimeout(render._t); render._t = setTimeout(() => app.classList.remove('enter'), 700); }
@@ -489,7 +496,7 @@ const MAINACT = {
   'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 
-const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, TACT, SACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, TACT, SACT, PATHACT, LIONACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
@@ -530,7 +537,7 @@ window.addEventListener('storage', e => {
 });
 
 window.addEventListener('beforeunload', e => {
-  if (LL_CLOUD && Cloud?.unsaved?.()) { e.preventDefault(); e.returnValue = ''; }
+  if (LL_CLOUD && (Cloud?.unsaved?.() || recUnsafe())) { e.preventDefault(); e.returnValue = ''; }
 });
 
 /* ---------- boot ---------- */
@@ -556,16 +563,34 @@ i18nStart();
       cloudReady = true;
       render();
       const sync = async () => {
-        if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.activeElement?.matches('input,textarea,select')) return;
+        if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
         const before = JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions]);
-        try {
-          if (!(await Cloud.changed())) return;
+        if (await Cloud.changed()) {
           await Cloud.refresh();
           if (before !== JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions])) render();
-        } catch (error) { toast(cloudError(error), 'err'); }
+        }
+        return true;
       };
-      window.addEventListener('focus', sync);
-      setInterval(sync, 20000);
+      /* Every page asks about changes every 20 s. When the server does not answer, the page asks less and less often
+         (up to 3 minutes), so hundreds of open pages do not keep a busy server down. */
+      let misses = 0, syncing = false, syncTimer = 0, askedAt = 0;
+      const syncNow = async () => {
+        if (syncing) return;
+        syncing = true; askedAt = Date.now();
+        try {
+          if (await sync()) { if (misses > 1) toast('Связь восстановлена', 'ok'); misses = 0; }
+        } catch (error) {
+          if (!Cloud.temporary(error)) toast(cloudError(error), 'err');
+          else if (++misses === 2) toast('Нет связи с сервером. Пробуем подключиться снова.', 'err');
+        } finally {
+          syncing = false;
+          clearTimeout(syncTimer);
+          syncTimer = setTimeout(syncNow, Math.min(180000, 20000 * 2 ** misses) * (.85 + Math.random() * .3));
+        }
+      };
+      window.addEventListener('focus', () => { if (!misses || Date.now() - askedAt > 10000) syncNow(); });
+      window.addEventListener('online', () => setTimeout(syncNow, Math.random() * 3000));
+      syncTimer = setTimeout(syncNow, 20000);
     } catch (error) {
       clearTimeout(slow);
       $('#app').innerHTML = `<main class="page" style="max-width:520px;margin:12vh auto;text-align:center"><h1>Не удалось подключиться</h1><p class="muted mt-s">${esc(cloudError(error))}</p><button class="btn primary mt" id="boot-retry">Попробовать снова</button></main>`;

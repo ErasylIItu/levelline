@@ -185,14 +185,14 @@ function viewSLesson(cid, lid, q) {
     finished: LL_CLOUD && lessonStats(l, u.id, cid).finished };
   const detail = l.overview ? `<div class="lesson-overview"><span>${esc(l.overview.level)}</span><span>${I('clock', 's16')} ${l.overview.minutes} мин</span></div><p lang="en">${esc(l.overview.description)}</p>` : `<p>${esc(c.title)} · ${esc(userById(c.teacherId)?.name || '')}</p>`;
   const top = `${crumbs([['Главная', '#/s/home'], [c.title], [l.title]])}<div class="page-head ${l.overview ? 'lesson-hero' : ''}"><div>${l.overview ? `<h1 lang="en">${esc(l.title)}</h1>` : `<h1>${esc(l.title)}</h1>`}${detail}</div></div>`;
-  return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx, base: `#/s/lesson/${cid}/${lid}`, asideTop: lessonProgressHtml() });
+  return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx, base: `#/s/lesson/${cid}/${lid}`, asideTop: lessonProgressHtml(), asideEnd: lionSeat() });
 }
 
 /* ---------- settings (both roles) ---------- */
 function viewSettings() {
   const u = me();
   return `${pageHead('Профиль', 'Имя, язык, вход и цель на день.')}
-    <div style="max-width:680px">
+    <div class="form-cards" style="--w:680px">
     <form id="pf" class="card"><div class="card-head"><h2>Профиль</h2></div><div class="row mb">${avatar(u, 'lg')}<div><div class="b">${esc(u.name)}</div><div class="small muted">${u.role === 'teacher' ? 'Преподаватель' : 'Ученик'} · ${esc(u.email)}</div></div></div>
       <div class="field"><label class="label" for="pf-n">Имя</label><input class="input" id="pf-n" name="name" value="${esc(u.name)}"></div>
       <div class="field"><label class="label" for="pf-e">Электронная почта</label><input class="input" id="pf-e" value="${esc(u.email)}" disabled></div>
@@ -258,8 +258,8 @@ function lessonFinishSummary(lesson, classroom, sid) {
   return { sections, remaining: sections.reduce((count, sec) => count + sec.missing.length, 0), correct: auto.filter(answer => answer.ok).length, auto: auto.length };
 }
 
-function openLessonFinishDialog(html) {
-  openModal(html, 'finish-dialog');
+function openLessonFinishDialog(html, cls = 'finish-dialog') {
+  openModal(html, cls);
   $('#modal-root .modal')?.setAttribute('aria-labelledby', 'finish-title');
 }
 
@@ -335,13 +335,12 @@ function showLessonResults({ lesson, classroom, sid }, celebrate) {
     const candidate = lessonOf(item.id);
     return lessonOpenFor(classroom, item, sid) && candidate && !item.passed && !lessonStats(candidate, sid, classroom.id).finished;
   });
-  const confetti = celebrate && !matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => `<i style="left:${(i * 37) % 100}%;--confetti-color:${['#64cfab', '#f6bd62', '#a3a8f1', '#5bbbd5'][i % 4]};animation-delay:${(i % 7) * .05}s"></i>`).join('')}</div>`
-    : '';
-  openLessonFinishDialog(`<div class="finish-header finish-celebration">${confetti}<div class="finish-icon finish-trophy">${I('trophy', 's24')}</div><h2 id="finish-title" tabindex="-1" autofocus>Поздравляем, урок окончен!</h2><p>${esc(lesson.title)}</p></div>
+  const party = lionParty(lesson, classroom, sid, celebrate);
+  PUI.open = null; PUI.jump = true;   // the path opens at the next lesson
+  openLessonFinishDialog(`${party.scene}<div class="finish-header"><h2 id="finish-title" tabindex="-1" autofocus>${party.title}</h2><p translate="no">${esc(lesson.title)}</p></div>
     <div class="finish-metrics"><div><strong>${stats.done}/${stats.total}</strong><span>выполнено</span></div>${auto ? `<div><strong>${correct}/${auto}</strong><span>верно с автопроверкой</span></div>` : ''}${remaining ? `<div><strong>${remaining}</strong><span>пропущено</span></div>` : ''}</div>
     ${sections.some(section => section.total) ? `<details class="finish-details"><summary>По разделам</summary><ul class="finish-section-list">${sections.filter(section => section.total).map(section => `<li><div><span>${esc(section.title)}</span><strong>${section.done}/${section.total}</strong></div></li>`).join('')}</ul></details>` : ''}
-    <div class="modal-actions finish-actions"><a class="btn ${next ? '' : 'primary'}" href="#/s/home" data-act="modal-close">На главную</a>${next ? `<a class="btn primary" href="#/s/lesson/${classroom.id}/${next.id}" data-act="modal-close">Следующий урок ${I('right', 's16')}</a>` : ''}</div>`);
+    <div class="modal-actions finish-actions"><a class="btn ${next ? '' : 'primary'}" href="#/s/path/${classroom.id}" data-act="modal-close">${I('map', 's16')} Мой путь</a>${next ? `<a class="btn primary" href="#/s/lesson/${classroom.id}/${next.id}" data-act="modal-close">Следующий урок ${I('right', 's16')}</a>` : ''}</div>`, 'finish-dialog finish-party');
 }
 
 const SACT = {
@@ -353,7 +352,7 @@ const SACT = {
   's-cview': el => { (S.prefs[me().id] ||= { modes: ['choose'], per: 10 }).cview = el.dataset.v; save(); render(); },
 };
 
-/* ---------- «Мой путь»: the student's way through one class ---------- */
+/* ---------- numbers for «Мой путь» (the page itself is in path.js) ---------- */
 function bestStreak(userId) {
   const days = Object.keys(S.activity[userId] || {}).filter(d => S.activity[userId][d]).sort();
   let best = 0, run = 0, prev = null;
@@ -374,52 +373,14 @@ function pathAchievements(c, sid, p) {
   const words = (S.words[sid] || []).length, best = bestStreak(sid);
   const perfect = p.items.some(x => x.f && x.f.total && x.f.best === x.f.total);
   return [
-    ['zap', 'Первый урок', p.done >= 1, ''],
-    ['flame', '5 дней подряд', best >= 5, `${Math.min(best, 5)}/5`],
-    ['circleCheck', 'Этап пройден', p.stages.some(s => s.done && s.items.length), ''],
-    ['target', 'Тест без ошибок', perfect, ''],
-    ['bookOpen', '100 слов', words >= 100, `${Math.min(words, 100)}/100`],
-    ['trophy', 'Класс окончен', p.finished, `${p.done}/${p.total}`],
+    ['newyork', 'Первый урок', p.done >= 1, ''],
+    ['bridge', '5 дней подряд', best >= 5, `${Math.min(best, 5)} / 5`],
+    ['mountain', 'Этап пройден', p.stages.some(s => s.done && s.items.length), ''],
+    ['capitol', 'Тест без ошибок', perfect, ''],
+    ['college', '100 слов', words >= 100, `${Math.min(words, 100)} / 100`],
+    ['losangeles', 'Класс окончен', p.finished, `${p.done} / ${p.total}`],
   ];
 }
-function viewSPath(cid) {
-  const c = cls_(cid), u = me();
-  if (!c || !c.students.includes(u.id)) return emptyBox('inbox', 'Класс не найден', 'Возможно, вас убрали из класса.', '<a class="btn mt" href="#/s/home">На главную</a>');
-  const p = classPath(c, u.id), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
-  const finals = p.items.filter(x => x.final), passedFinals = finals.filter(x => x.done).length;
-  const words = (S.words[u.id] || []).length, learned = (S.words[u.id] || []).filter(w => w.lvl >= 2).length;
-  const acc = classAccuracy(c, u.id), st = streak(u.id), best = bestStreak(u.id);
-  const stageNow = p.stages.find(s => s.items.includes(p.now)) || p.stages.find(s => !s.done);
-  const head = p.finished ? 'Класс окончен — поздравляем!' : p.total ? `До конца класса ${plural(p.left, 'остался', 'осталось', 'осталось')} ${p.left} ${plural(p.left, 'урок', 'урока', 'уроков')}` : 'Уроков пока нет';
-  const node = x => {
-    const href = x.l && (x.status === 'done' || x.status === 'now' || x.status === 'open') ? `#/s/lesson/${c.id}/${x.cl.id}` : '';
-    const icon = x.status === 'done' ? (x.final ? 'award' : 'check') : x.status === 'now' ? 'play' : x.status === 'open' ? (x.final ? 'award' : 'bookOpen') : 'lock';
-    const prev = p.items[x.i - 1], gate = gateLesson(c, x.cl, u.id);
-    const sub = x.status === 'done' ? (x.f?.used ? `Пройден · итоговый тест ${x.f.best} из ${x.f.total}` : 'Пройден')
-      : x.status === 'now' ? (x.f?.out ? 'Попытки теста закончились — обратитесь к преподавателю' : x.stats?.done ? `Сейчас здесь · ${x.stats.done} из ${x.stats.total} заданий` : 'Сейчас здесь · можно начинать')
-      : x.status === 'open' ? 'Открыт'
-      : x.status === 'locked' ? (gate ? `Откроется после урока «${esc(lessonTitle(gate))}»` : 'Откроется позже')
-      : 'Учитель откроет позже';
-    const tag = x.status === 'now' && x.stats?.done ? `<span class="badge warn">${x.stats.pct}%</span>` : x.final ? `<span class="badge">${I('award')} Итоговый тест${x.f ? ` · нужно ${x.f.pass} из ${x.f.total}` : ''}</span>` : '';
-    const inner = `<span class="path-dot">${I(icon, 's20')}</span><span class="grow"><span class="b path-name">${esc(lessonTitle(x.cl))}</span><span class="row wrap gap-s">${tag}</span><span class="xs muted">${sub}</span></span>${x.status === 'now' ? `<span class="btn sm primary">${x.stats?.done ? 'Продолжить' : 'Начать'}</span>` : ''}`;
-    return `${x.i ? `<span class="path-line ${prev?.done ? 'ok' : ''}" aria-hidden="true"></span>` : ''}${href ? `<a class="path-node is-${x.status} ${x.final ? 'is-final' : ''}" href="${href}">${inner}</a>` : `<div class="path-node is-${x.status} ${x.final ? 'is-final' : ''}">${inner}</div>`}`;
-  };
-  const stages = p.stages.map(s => `<div class="path-stage ${s.done ? 'is-done' : ''}"><span class="b">Этап ${s.n}</span><span class="xs muted">${s.done ? 'пройден' : `${s.items.filter(x => x.done).length} из ${s.items.length}`}</span></div>${s.items.map(node).join('')}`).join('');
-  const finish = p.total ? `<span class="path-line ${p.finished ? 'ok' : ''}" aria-hidden="true"></span><div class="path-node is-finish ${p.finished ? 'is-done' : 'is-locked'}"><span class="path-dot">${I('trophy', 's20')}</span><span class="grow"><span class="b path-name">Финиш: класс окончен</span><span class="xs muted">${p.finished ? 'Все уроки пройдены' : `Ещё ${p.left} ${plural(p.left, 'урок', 'урока', 'уроков')}`}</span></span></div>` : '';
-  const badges = pathAchievements(c, u.id, p).map(([ic, name, on, prog]) => `<div class="path-badge ${on ? 'on' : ''}">${I(ic, 's24')}<span class="b">${name}</span>${!on && prog ? `<span class="xs muted">${prog}</span>` : on ? `<span class="xs">${I('check', 's16')} получено</span>` : ''}</div>`).join('');
-  return `${crumbs([['Главная', '#/s/home'], [c.title]])}${pageHead('Мой путь', `${esc(c.title)} · преподаватель ${esc(userById(c.teacherId)?.name || '')}`)}
-    <div class="card"><div class="row wrap"><div class="grow"><h2 style="margin:0">${head}</h2><div class="small muted mt-s">Пройдено ${p.done} из ${p.total} ${plural(p.total, 'урока', 'уроков', 'уроков')} · ${pct}%</div></div>${stageNow && p.stages.length > 1 ? `<span class="badge brand">${I('sortList')} Этап ${stageNow.n} из ${p.stages.length}</span>` : ''}</div>
-    <div class="bar mt" role="progressbar" aria-label="Пройдено уроков" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div></div>
-    <div class="grid g4 path-stats">
-      <div class="stat"><div class="ibox accent">${I('flame')}</div><div><div class="k">Дней подряд</div><div class="v">${st}</div><div class="s">Лучшая серия: ${best}</div></div></div>
-      <div class="stat"><div class="ibox">${I('award')}</div><div><div class="k">Итоговые тесты</div><div class="v">${passedFinals}<span class="small muted" style="font-weight:600"> из ${finals.length}</span></div><div class="s">${finals.length ? 'Сдано' : 'В классе нет тестов'}</div></div></div>
-      <a class="stat" href="#/s/words"><div class="ibox indigo">${I('translate')}</div><div><div class="k">Слова</div><div class="v">${words}</div><div class="s">Выучено ${learned}</div></div></a>
-      <div class="stat"><div class="ibox">${I('target')}</div><div><div class="k">Точность</div><div class="v">${acc == null ? '—' : acc + '%'}</div><div class="s">Верных ответов</div></div></div>
-    </div>
-    <div class="card"><div class="card-head"><h2>Путь класса</h2></div>${p.total ? `<div class="path">${stages}${finish}</div>` : emptyBox('book', 'Уроков пока нет', 'Преподаватель добавит уроки, и путь появится здесь.')}</div>
-    <div class="card"><div class="card-head"><h2>Достижения</h2></div><div class="path-badges">${badges}</div></div>`;
-}
-
 /* ---------- daily goal (used by «План на день») ---------- */
 const DAY_GOALS = [3, 5, 10, 20];
 const dayGoal = u => DAY_GOALS.includes(S.prefs[u.id]?.goal) ? S.prefs[u.id].goal : 5;

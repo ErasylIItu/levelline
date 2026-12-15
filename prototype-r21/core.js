@@ -10,8 +10,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = (p = '') => p + Math.random().toString(36).slice(2, 9);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim();
-// Typed answers: case, spaces, a final dot and apostrophes do not matter ("doesnt like" = "doesn't like"). Same rule on the server.
-const loose = s => norm(s).replace(/'/g, '');
+// Typed answers: case, spaces, a final dot, commas, quotes and apostrophes do not matter ("doesnt like" = "doesn't like"). Same rule on the server.
+const loose = s => { const base = norm(s); return norm(base.replace(/'/g, '').replace(/[,;:"«»“”„]+/g, ' ')) || base; };
 const hashStr = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function shuffle(arr, seed, avoidSame = true) {
   const a = arr.map((v, i) => ({ v, i, k: hashStr(seed + '|' + i + '|' + JSON.stringify(v)) }));
@@ -55,6 +55,10 @@ const ICONS = {
   back: 'M19 12H5M12 19l-7-7 7-7', fwd: 'M5 12h14M12 5l7 7-7 7',
   eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   eyeoff: 'M17.9 17.9A10 10 0 0 1 12 20c-7 0-11-8-11-8a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M1 1l22 22',
+  cards: 'M7 7h13a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM3 16V5a1 1 0 0 1 1-1h13',
+  board: 'M3 4h18v13H3zM8 21l4-4 4 4M7 9h4M7 12h7',
+  puzzle: 'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v6H6V6h4z',
+  maximize: 'M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3',
   copy: 'M9 9h13v13H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   more: 'M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM19 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
   vol: 'M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
@@ -64,6 +68,7 @@ const ICONS = {
   sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
   door: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+  map: 'M9 4L3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
   layers: 'M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5',
   bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
   image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21',
@@ -132,7 +137,8 @@ function loadStore() { try { const r = localStorage.getItem(KEY); if (r) return 
 function save() {
   if (globalThis.LEVEL_LINE_USE_SUPABASE) return Cloud.persist().catch(error => {
     if (error?.code === '40001') { showConflict(); return; }
-    toast(cloudError(error), 'err');
+    // The change stays on the page and is saved again by itself (see persist in cloud.js).
+    toast(Cloud.temporary(error) ? 'Пока не сохранено: нет связи с сервером. Не закрывайте страницу, попробуем ещё раз.' : cloudError(error), 'err');
   });
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('В браузере закончилось место для данных', 'err'); }
