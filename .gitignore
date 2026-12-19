@@ -14,3 +14,6 @@ tools/ai-trial/key.txt
 
 # Supabase CLI cache
 supabase/.temp/
+
+# Copies of the live database: real people, never into git
+backups/

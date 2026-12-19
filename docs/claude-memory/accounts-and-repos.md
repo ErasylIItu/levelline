@@ -12,3 +12,4 @@ metadata:
 
 **Why:** names are nearly the same, easy to mix up.
 **How to apply:** before a push check the repo is private. Related: [[deploy-target-levelline]], [[site-lock]].
+- 2026-12-19: the owner chose to keep this project in the private `ErasylIItu/levelline`, branch `site` (remote `origin`; `main` there is the old prototype with unrelated history - never merge). Pushed with the Windows git credentials.
