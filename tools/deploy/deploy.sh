@@ -8,6 +8,7 @@ set -e
 OLD="$1"; NEW="$2"
 [ -n "$OLD" ] && [ -n "$NEW" ] || { echo "usage: deploy.sh <old version> <new version>, e.g. r54 r55"; exit 1; }
 cd "$(dirname "$0")/../.."
+[ ! -f "docs/НЕ-ВЫКЛАДЫВАТЬ.md" ] || { cat "docs/НЕ-ВЫКЛАДЫВАТЬ.md"; exit 1; }
 for f in prototype-r21/*.js; do node --check "$f"; done
 sed -i "s/v=$OLD/v=$NEW/g" index.html
 echo "tags in index.html: $(grep -c "v=$NEW" index.html)"

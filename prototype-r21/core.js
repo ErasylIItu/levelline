@@ -137,6 +137,7 @@ let S = null;
 const pwHash = (p, email) => 'h' + hashStr('levelline:' + norm(email) + ':' + p).toString(36);
 function loadStore() { try { const r = localStorage.getItem(KEY); if (r) return JSON.parse(r); } catch (e) { } return null; }
 function save() {
+  if (typeof courseApply === 'function' && me()?.role === 'teacher') courseApply();   // every group follows its course
   if (globalThis.LEVEL_LINE_USE_SUPABASE) return Cloud.persist().catch(error => {
     if (error?.code === '40001') { showConflict(); return; }
     // The change stays on the page and is saved again by itself (see persist in cloud.js).
@@ -207,6 +208,11 @@ const avatar = (u, cls = '') => `<span class="avatar ${cls}" style="background:$
 /* ---------- notifications ---------- */
 function notify(userId, text, link = '') {
   if (!userId) return;
+  if (globalThis.LEVEL_LINE_USE_SUPABASE && userId !== me()?.id) {   // another person: through the server (roles.js)
+    const cid = link.match(/^#\/[st]\/(?:lesson|view)\/([^/?]+)/)?.[1];
+    if (cid) notePost(cid, userId, text, link);
+    return;
+  }
   (S.notifications[userId] ||= []).unshift({ id: uid('n'), text, link, at: Date.now(), read: false });
   S.notifications[userId] = S.notifications[userId].slice(0, 40);
 }

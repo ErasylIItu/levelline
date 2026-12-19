@@ -23,8 +23,9 @@
 - [Games fixes r63](games-fixes-r63.md) — games tested and fixed, live since r63 (2026-12-16); sentences never from lessons; new Kazakh sentences need checking; improvements still only proposed
 - [AI feedback trial](ai-feedback-trial.md) — AI checks of essays (r64) and voice answers (r65) are live since 2026-12-16, turned on per class in its settings; token costs measured
 - [Edvibe lesson check](edvibe-lesson-check.md) — all 77 lessons checked 2026-12-16; 67 tasks fixed in the live lessons the same day; 66 5.5 and section 6 wait for the teacher
-- [Roles and final test plan](roles-and-final-test-plan.md) — admin/curator/student roles and a final test with a pass mark; decisions of 2026-12-18, nothing built yet
+- [Roles and final test plan](roles-and-final-test-plan.md) — stages 1-4 and the «AI check sends the answer» fix built on the test copy 2026-12-19, not live; questionnaire postponed, no AI word cards; stages 5-6 not started
 - [Client contract document](client-contract-doc.md) — «Level Line - описание работ и условий.docx» on the Desktop: 5,000,000 KZT in 30/40/30, support 200,000 KZT a month, handover, liability (2026-12-18)
 - [AI chat embed plan](ai-chat-embed-plan.md) — the client’s own AI speaking service in an iframe with one sign-in, access given by the admin; decided to do, to be discussed, nothing built yet (2026-12-18)
 - [Kazakhstan hosting research](kz-hosting-research.md) — 2026-12-19: Servercore chosen (4 vCPU, 8 GB, 100 GB, ~42-46k KZT a month), not bought yet: waiting for support, test and lawyer
 - [Saving only the changed lesson](save-part.md) — live since r74 (2026-12-18), database migration applied; raise CLOUD_FORMAT when answer keys change
+- [Test copy](test-copy.md) — local site with invented people on 127.0.0.1:8793 (tools/test-db), since 2026-12-19; test every database change there first

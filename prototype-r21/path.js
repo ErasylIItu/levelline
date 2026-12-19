@@ -116,7 +116,7 @@ function pathCard(c, x, u, style) {
   const bySec = secs.length && !isCold(c.id, x.cl.id), ready = bySec ? secs.map(sec => sectionDone(sec, u.id, c.id)) : [];
   const strips = bySec ? `<div class="path-secs" aria-hidden="true">${ready.map(ok => `<i class="${ok ? 'on' : ''}"></i>`).join('')}</div>`
     : x.stats?.total ? `<div class="bar"><i style="width:${x.stats.pct}%"></i></div>` : '';
-  const text = x.f?.out ? 'Попытки теста закончились — обратитесь к преподавателю' : bySec ? `Готово разделов: ${ready.filter(Boolean).length} из ${secs.length}`
+  const text = x.f?.used && !x.f.passed ? `Итоговый тест не сдан: ${x.f.best} из ${x.f.total}, нужно ${x.f.pass}` : bySec ? `Готово разделов: ${ready.filter(Boolean).length} из ${secs.length}`
     : x.stats?.total ? `Готово заданий: ${x.stats.done} из ${x.stats.total}` : 'Можно начинать';
   return `<div class="path-card" ${style}><b class="path-card-name">${esc(lessonTitle(x.cl))}</b>${strips}<span class="small muted">${text}</span><a class="btn primary" href="${pathHref(c, x, u)}">${x.stats?.done ? 'Продолжить' : 'Начать'}</a></div>`;
 }
@@ -140,13 +140,13 @@ function pathClass(u) {
 function viewSPath(cid) {
   const u = me(), c = cid ? cls_(cid) : pathClass(u), none = emptyBox('book', 'Уроков пока нет', 'Преподаватель добавит уроки, и путь появится здесь.');
   if (!cid && !c) return pageHead('Мой путь', '') + none;
-  if (!c || !c.students.includes(u.id)) return emptyBox('inbox', 'Класс не найден', 'Возможно, вас убрали из класса.', '<a class="btn mt" href="#/s/home">На главную</a>');
+  if (!c || !c.students.includes(u.id)) return emptyBox('inbox', 'Группа не найдена', 'Возможно, вас убрали из группы.', '<a class="btn mt" href="#/s/home">На главную</a>');
   const p = classPath(c, u.id), pct = p.total ? Math.round(p.done / p.total * 100) : 0, count = p.stages.length;
   const cur = p.stages.find(s => s.items.includes(p.now)) || p.stages.find(s => !s.done) || p.stages[count - 1];
   if (PUI.cid !== c.id) Object.assign(PUI, { cid: c.id, open: null, all: false, jump: true });
   if (PUI.open > count) PUI.open = null;
   const openN = PUI.open ?? cur?.n, others = myClasses(u).filter(x => x.lessons.length);
-  const tabs = others.length > 1 ? `<nav class="path-classes" aria-label="Классы">${others.map(x => `<a class="btn sm ${x.id === c.id ? 'primary' : ''}" href="#/s/path/${x.id}" ${x.id === c.id ? 'aria-current="page"' : ''} translate="no">${esc(x.title)}</a>`).join('')}</nav>` : '';
+  const tabs = others.length > 1 ? `<nav class="path-classes" aria-label="Группы">${others.map(x => `<a class="btn sm ${x.id === c.id ? 'primary' : ''}" href="#/s/path/${x.id}" ${x.id === c.id ? 'aria-current="page"' : ''} translate="no">${esc(x.title)}</a>`).join('')}</nav>` : '';
   // A long class: the passed stages become one line, then the current stage with the next two, then one more line.
   const near = s => count <= 6 || PUI.all || s.n === openN || (s.n >= cur.n && s.n <= cur.n + 2);
   const before = p.stages.filter(s => !near(s) && s.n < cur.n), after = p.stages.filter(s => !near(s) && s.n > cur.n);
@@ -154,7 +154,7 @@ function viewSPath(cid) {
   const path = `${fold(before, before.every(s => s.done) ? 'Пройденные этапы' : 'Предыдущие этапы', 'check')}${p.stages.filter(near).map(s => `<section class="stage">${stageBar(s, count, s.n === openN)}${s.n === openN ? streetView(c, p, s, u) : ''}</section>`).join('')}${fold(after, 'Следующие этапы', 'down')}${count > 6 && PUI.all ? '<button type="button" class="btn path-less" data-act="path-all">Свернуть путь</button>' : ''}`;
   const badges = stampCard(c, u.id, p);
   return `<div class="path-page"><div class="path-head"><div class="grow"><h1>Мой путь</h1><p class="muted" translate="no">${esc(c.title)}</p></div>
-      <div class="path-sum"><span class="b">${p.finished ? 'Класс окончен — поздравляем!' : `Пройдено уроков: ${p.done} из ${p.total}`}</span><div class="bar" role="progressbar" aria-label="Пройдено уроков" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div></div></div>
+      <div class="path-sum"><span class="b">${p.finished ? 'Курс пройден — поздравляем!' : `Пройдено уроков: ${p.done} из ${p.total}`}</span><div class="bar" role="progressbar" aria-label="Пройдено уроков" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div></div></div>
     ${tabs}${p.total ? `<div class="path-stages">${path}</div>` : none}
     ${badges}</div>`;
 }

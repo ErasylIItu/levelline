@@ -57,7 +57,7 @@ function viewSHome() {
   const plan = [
     [today_ >= goal, `Сделать ${goal} ${plural(goal, 'задание', 'задания', 'заданий')} (${Math.min(today_, goal)} из ${goal})`, now ? heroHref : '#/s/materials'],
     words.length ? [due === 0, due ? `Повторить слова: ${due}` : 'Слова на сегодня повторены', '#/s/words'] : [false, 'Добавить первые слова в словарь', '#/s/words'],
-    now ? [false, `Продолжить урок «${lessonTitle(now.cl)}»`, heroHref] : [!!cur?.p.finished, cur?.p.finished ? 'Все уроки класса пройдены' : 'Дождаться, когда учитель откроет урок', '#/s/materials'],
+    now ? [false, `Продолжить урок «${lessonTitle(now.cl)}»`, heroHref] : [!!cur?.p.finished, cur?.p.finished ? 'Все уроки пройдены' : 'Дождаться, когда учитель откроет урок', '#/s/materials'],
     [(S.gameStats[u.id]?.history || []).some(h => ymd(h.at) === today()), 'Сыграть в игру со словами', '#/s/games'],
   ];
   const planDone = plan.filter(x => x[0]).length;
@@ -76,9 +76,9 @@ function viewSHome() {
     <div class="home-grid">
       <div class="home-main">
         <section aria-labelledby="my-lessons"><div class="sec-head"><h2 id="my-lessons">Мои уроки</h2><a href="#/s/materials">Все уроки ${I('right', 's16')}</a></div>
-          ${lessons ? `<div class="lesson-list">${lessons}</div>` : emptyBox('inbox', classes.length ? 'Уроков пока нет' : 'Классов пока нет', classes.length ? 'Преподаватель добавит уроки, и они появятся здесь.' : `Попросите преподавателя добавить вас в класс по почте ${esc(u.email)}.`)}</section>
+          ${lessons ? `<div class="lesson-list">${lessons}</div>` : emptyBox('inbox', classes.length ? 'Уроков пока нет' : 'Вы пока не в группе', classes.length ? 'Преподаватель добавит уроки, и они появятся здесь.' : `Попросите админа добавить вас в группу по почте ${esc(u.email)}.`)}</section>
         <section class="card soft-card" aria-labelledby="next-acts"><div class="card-head"><h3 id="next-acts">Ближайшие активности</h3><span class="head-ic">${I('cal')}</span></div>
-          ${next.length ? next.map(actRow).join('') : `<p class="small muted">${cur?.p.finished ? 'Все уроки класса пройдены — поздравляем!' : 'Здесь появятся следующие уроки и тесты.'}</p>`}</section>
+          ${next.length ? next.map(actRow).join('') : `<p class="small muted">${cur?.p.finished ? 'Все уроки пройдены — поздравляем!' : 'Здесь появятся следующие уроки и тесты.'}</p>`}</section>
       </div>
       <div class="home-side">
         <section class="card soft-card" aria-labelledby="my-progress"><div class="card-head"><h3 id="my-progress">Мой прогресс</h3><span class="head-ic">${I('bars')}</span></div>
@@ -95,10 +95,10 @@ function viewSHome() {
 /* ---------- student: materials (all lessons of every class) ---------- */
 function viewSMaterials(q) {
   const u = me(), classes = myClasses(u).filter(c => !q.c || c.id === q.c);
-  return `${pageHead('Материалы', 'Все уроки ваших классов по порядку.')}
-    ${classes.length ? classes.map(c => { const p = classPath(c, u.id); return `<section class="card mat-class"><div class="card-head">${coverEl(c)}<div class="grow"><h2>${esc(c.title)}</h2><div class="small muted">Преподаватель ${esc(userById(c.teacherId)?.name || '')} · пройдено ${p.done} из ${p.total}</div></div><a class="btn sm soft" href="#/s/path/${c.id}">${I('sortList', 's16')} Мой путь</a></div>
+  return `${pageHead('Материалы', 'Все уроки курса по порядку.')}
+    ${classes.length ? classes.map(c => { const p = classPath(c, u.id); return `<section class="card mat-class"><div class="card-head">${coverEl(c)}<div class="grow"><h2>${esc(c.title)}</h2><div class="small muted">Преподаватель ${esc((c.curator?.name || userById(c.teacherId)?.name) || '')} · пройдено ${p.done} из ${p.total}</div></div><a class="btn sm soft" href="#/s/path/${c.id}">${I('sortList', 's16')} Мой путь</a></div>
       ${p.total ? `<div class="lesson-list">${p.items.map(x => lessonRow(c, x, u)).join('')}</div>` : emptyBox('book', 'Уроков пока нет', 'Преподаватель добавит уроки, и они появятся здесь.')}</section>`; }).join('')
-      : emptyBox('inbox', 'Классов пока нет', `Попросите преподавателя добавить вас в класс по почте ${esc(u.email)}.`)}`;
+      : emptyBox('inbox', 'Вы пока не в группе', `Попросите админа добавить вас в группу по почте ${esc(u.email)}.`)}`;
 }
 
 /* ---------- student: messages (teacher comments on answers) ---------- */
@@ -107,7 +107,7 @@ function viewSMessages() {
   const u = me(), list = myComments(u), seen = S.prefs[u.id]?.msgSeen || 0;
   return `${pageHead('Сообщения', 'Комментарии преподавателя к вашим ответам.')}
     <div class="card">${list.length ? list.map(({ c, exId, cid }) => { const loc = lessonLoc(exId), l = loc && lessonOf(loc.lid), ex = l && findEx(l, exId), exo = ex && ex.list[ex.i], by = userById(c.by);
-      return `<a class="msg-row ${(c.at || 0) > seen ? 'is-new' : ''}" href="${loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home'}">${avatar(by)}<div class="grow"><div class="row gap-s"><b>${esc(by?.name || 'Преподаватель')}</b><span class="xs muted">${ago(c.at)}</span>${(c.at || 0) > seen ? '<span class="badge brand">новое</span>' : ''}</div><div class="xs muted">${esc(exo?.title || 'Задание')}${l ? ` · ${esc(l.title)}` : ''}</div><p class="msg-text">${esc(c.text || '')}</p></div>${I('right', 's16')}</a>`; }).join('')
+      return `<a class="msg-row ${(c.at || 0) > seen ? 'is-new' : ''}" href="${loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home'}">${avatar(by)}<div class="grow"><div class="row gap-s"><b>${esc(by?.name || 'Преподаватель')}</b><span class="xs muted">${ago(c.at)}</span>${(c.at || 0) > seen ? '<span class="badge brand">новое</span>' : ''}</div><div class="xs muted">${esc(exo?.title || 'Задание')}${l ? ` · ${esc(l.title)}` : ''}</div>${markBadge(c)}<p class="msg-text">${esc(c.text || '')}</p></div>${I('right', 's16')}</a>`; }).join('')
       : emptyBox('msg', 'Сообщений пока нет', 'Когда преподаватель прокомментирует ответ, сообщение появится здесь.')}</div>`;
 }
 function messagesAfter() {
@@ -119,7 +119,7 @@ function messagesAfter() {
 /* ---------- rating: students of a class by lessons passed, then accuracy ---------- */
 const RATING = { cache: new Map() };
 function ratingLocal(c) {
-  return c.students.map(sid => { const p = classPath(c, sid); return { id: sid, name: userById(sid)?.name || 'Ученик', done: p.done, total: p.total, acc: classAccuracy(c, sid) }; });
+  return c.students.map(sid => { const p = classPath(c, sid); return { id: sid, name: userById(sid)?.name || 'Студент', done: p.done, total: p.total, acc: classAccuracy(c, sid) }; });
 }
 function ratingRows(rows, total) {
   rows = [...rows].sort((a, b) => b.done - a.done || (b.acc ?? -1) - (a.acc ?? -1) || a.name.localeCompare(b.name));
@@ -128,18 +128,18 @@ function ratingRows(rows, total) {
 }
 function viewRating(q) {
   const u = me(), classes = myClasses(u), c = classes.find(x => x.id === q.c) || classes[0];
-  const base = u.role === 'teacher' ? '#/t/rating' : '#/s/rating';
+  const base = isStaff(u) ? '#/t/rating' : '#/s/rating';
   const picker = classes.length > 1 ? `<div class="row wrap gap-s mb">${classes.map(x => `<a class="chip ${x === c ? 'on' : ''}" href="${base}?c=${x.id}">${esc(x.title)}</a>`).join('')}</div>` : '';
-  if (!c) return `${pageHead('Рейтинг', 'Кто больше прошёл уроков в классе.')}${emptyBox('trophy', 'Классов пока нет', 'Рейтинг появится, когда в классе будут ученики.')}`;
+  if (!c) return `${pageHead('Рейтинг', 'Кто больше прошёл уроков в группе.')}${emptyBox('trophy', 'Вы пока не в группе', 'Рейтинг появится, когда в группе будут студенты.')}`;
   const total = c.lessons.length;
-  const body = u.role === 'teacher' || !LL_CLOUD ? ratingRows(ratingLocal(c), total)
+  const body = isStaff(u) || !LL_CLOUD ? ratingRows(ratingLocal(c), total)
     : RATING.cache.has(c.id) ? ratingRows(RATING.cache.get(c.id).rows, total) : '<div class="center muted" style="padding:28px"><span class="spinner" style="display:inline-block;width:22px;height:22px"></span></div>';
-  return `${pageHead('Рейтинг', 'Ученики класса по пройденным урокам, при равенстве — по точности ответов.')}${picker}
-    <section class="card" id="rating-card" data-c="${c.id}"><div class="card-head">${coverEl(c)}<h2>${esc(c.title)}</h2>${u.role === 'teacher' ? `<span class="badge brand">${I('users')} ${c.students.length} ${plural(c.students.length, 'ученик', 'ученика', 'учеников')}</span>` : ''}</div>${body}</section>`;
+  return `${pageHead('Рейтинг', 'Студенты группы по пройденным урокам, при равенстве — по точности ответов.')}${picker}
+    <section class="card" id="rating-card" data-c="${c.id}"><div class="card-head">${coverEl(c)}<h2>${esc(c.title)}</h2>${isStaff(u) ? `<span class="badge brand">${I('users')} ${c.students.length} ${plural(c.students.length, 'студент', 'студента', 'студентов')}</span>` : ''}</div>${body}</section>`;
 }
 // Students only see their own answers, so in the cloud the class table comes from prototype_class_rating.
 async function ratingAfter() {
-  const card = $('#rating-card'); if (!card || me().role === 'teacher' || !LL_CLOUD) return;
+  const card = $('#rating-card'); if (!card || isStaff() || !LL_CLOUD) return;
   const cid = card.dataset.c, hit = RATING.cache.get(cid);
   if (hit && Date.now() - hit.at < 60000) return;
   try {
@@ -165,10 +165,10 @@ function studentClassModal(cid) {
     }
     const l = lessonOf(cl.id), s = lessonStats(l, u.id, cid), done = cl.passed || s.finished;
     const f = finalStatus(cid, cl.id, u.id);
-    const testBadge = !f || !f.used ? '' : f.passed ? `<span class="badge ok">${I('award')} Тест ${f.best} из ${f.total}</span>` : f.out ? `<span class="badge warn">${I('alert')} Обратитесь к преподавателю</span>` : `<span class="badge">${I('award')} Тест ${f.best} из ${f.total}</span>`;
+    const testBadge = !f || !f.used ? '' : f.passed ? `<span class="badge ok">${I('award')} Тест ${f.best} из ${f.total}</span>` : `<span class="badge warn">${I('award')} Тест ${f.best} из ${f.total}</span>`;
     return `<div class="lesson-row mobile-summary modal-lesson-row"><span class="num ${done ? 'ok' : ''}">${done ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b">${esc(l.title)}</div><div class="class-lesson-status"><div class="bar grow" role="progressbar" aria-label="Выполнено заданий" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div><span class="xs muted">${done ? `Завершён${s.pct < 100 && s.total ? ` · ${s.pct}% выполнено` : ''}` : s.pct === 100 ? 'Готов к завершению' : s.done ? `${s.pct}% выполнено` : 'Ещё не начат'}</span>${testBadge}</div></div><a class="btn sm mobile-action ${done ? '' : 'primary'}" href="#/s/lesson/${c.id}/${cl.id}?s=${!done && s.pct === 100 ? l.sections.length - 1 : !done && s.done ? nextLessonSection(l, u.id, cid) : 0}" data-act="modal-close">${done ? 'Открыть снова' : s.pct === 100 ? 'Завершить' : s.done ? 'Продолжить' : 'Открыть урок'}</a></div>`;
   };
-  openModal(`<div class="row mb">${coverEl(c)}<div class="grow"><h2 style="margin:0;padding:0">${esc(c.title)}</h2><p class="small muted">Пройдено ${passed} из ${open.length} · преподаватель ${esc(userById(c.teacherId)?.name || '')}</p></div><a class="btn sm" href="#/s/path/${c.id}" data-act="modal-close">${I('sortList', 's16')} Мой путь</a></div>
+  openModal(`<div class="row mb">${coverEl(c)}<div class="grow"><h2 style="margin:0;padding:0">${esc(c.title)}</h2><p class="small muted">Пройдено ${passed} из ${open.length} · преподаватель ${esc((c.curator?.name || userById(c.teacherId)?.name) || '')}</p></div><a class="btn sm" href="#/s/path/${c.id}" data-act="modal-close">${I('sortList', 's16')} Мой путь</a></div>
     <div>${list.length ? list.map(row).join('') : emptyBox('lock', 'Уроки ещё закрыты', 'Преподаватель откроет урок, и он появится здесь.')}</div>`, 'lg student-class-dialog');
 }
 function viewSLesson(cid, lid, q) {
@@ -177,14 +177,14 @@ function viewSLesson(cid, lid, q) {
   if (state === 'locked') {
     const prev = gateLesson(c, cl, u.id), prevTitle = prev && (lessonOf(prev.id)?.title || prev.title);
     const f = prev && finalStatus(cid, prev.id, u.id);
-    return emptyBox('lock', 'Урок пока закрыт', f ? `Сдайте итоговый тест урока «${prevTitle}»: нужно ${f.pass} из ${f.total}.${f.out ? ' Попытки закончились — обратитесь к преподавателю.' : ''}` : prevTitle ? `Откроется, когда вы завершите урок «${prevTitle}».` : 'Откроется после предыдущего урока.', `<a class="btn mt" href="${prev && lessonOf(prev.id) ? `#/s/lesson/${cid}/${prev.id}` : '#/s/home'}">${prev && lessonOf(prev.id) ? 'К предыдущему уроку' : 'На главную'}</a>`);
+    return emptyBox('lock', 'Урок пока закрыт', f ? `Сдайте итоговый тест урока «${prevTitle}»: нужно ${f.pass} из ${f.total}.` : prevTitle ? `Откроется, когда вы завершите урок «${prevTitle}».` : 'Откроется после предыдущего урока.', `<a class="btn mt" href="${prev && lessonOf(prev.id) ? `#/s/lesson/${cid}/${prev.id}` : '#/s/home'}">${prev && lessonOf(prev.id) ? 'К предыдущему уроку' : 'На главную'}</a>`);
   }
   if (!c || !l || !cl || !c.students.includes(u.id)) return emptyBox('lock', 'Урок недоступен', 'Возможно, преподаватель его ещё не открыл.', '<a class="btn mt" href="#/s/home">На главную</a>');
   if (state !== 'open') return emptyBox('lock', 'Урок закрыт', 'Преподаватель откроет его позже — вы получите уведомление.', '<a class="btn mt" href="#/s/home">На главную</a>');
   if (!LP || LP.l !== l || LP.cid !== cid) LP = { l, sid: u.id, cid };
   const ctx = { who: u.id, cid, mode: 'student', teacher: false, noReveal: LL_CLOUD || c.settings.hideAnswers,
     finished: LL_CLOUD && lessonStats(l, u.id, cid).finished };
-  const detail = l.overview ? `<div class="lesson-overview"><span>${esc(l.overview.level)}</span><span>${I('clock', 's16')} ${l.overview.minutes} мин</span></div><p lang="en">${esc(l.overview.description)}</p>` : `<p>${esc(c.title)} · ${esc(userById(c.teacherId)?.name || '')}</p>`;
+  const detail = l.overview ? `<div class="lesson-overview"><span>${esc(l.overview.level)}</span><span>${I('clock', 's16')} ${l.overview.minutes} мин</span></div><p lang="en">${esc(l.overview.description)}</p>` : `<p>${esc(c.title)} · ${esc((c.curator?.name || userById(c.teacherId)?.name) || '')}</p>`;
   const top = `${crumbs([['Главная', '#/s/home'], [c.title], [l.title]])}<div class="page-head ${l.overview ? 'lesson-hero' : ''}"><div>${l.overview ? `<h1 lang="en">${esc(l.title)}</h1>` : `<h1>${esc(l.title)}</h1>`}${detail}</div></div>`;
   return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx, base: `#/s/lesson/${cid}/${lid}`, asideTop: lessonProgressHtml(), asideEnd: lionSeat() });
 }
@@ -194,7 +194,7 @@ function viewSettings() {
   const u = me();
   return `${pageHead('Профиль', 'Имя, язык, вход и цель на день.')}
     <div class="form-cards" style="--w:680px">
-    <form id="pf" class="card"><div class="card-head"><h2>Профиль</h2></div><div class="row mb">${avatar(u, 'lg')}<div><div class="b">${esc(u.name)}</div><div class="small muted">${u.role === 'teacher' ? 'Преподаватель' : 'Ученик'} · ${esc(u.email)}</div></div></div>
+    <form id="pf" class="card"><div class="card-head"><h2>Профиль</h2></div><div class="row mb">${avatar(u, 'lg')}<div><div class="b">${esc(u.name)}</div><div class="small muted">${ROLE_NAMES[u.role]} · ${esc(u.email)}</div></div></div>
       <div class="field"><label class="label" for="pf-n">Имя</label><input class="input" id="pf-n" name="name" value="${esc(u.name)}"></div>
       <div class="field"><label class="label" for="pf-e">Электронная почта</label><input class="input" id="pf-e" value="${esc(u.email)}" disabled></div>
       <div class="field"><span class="label">Цвет аватара</span><div class="row wrap gap-s">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${u.color === c ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${c};display:block"></span></label>`).join('')}</div></div>
@@ -203,6 +203,7 @@ function viewSettings() {
     <form id="pwf" class="card"><div class="card-head"><h2>Пароль</h2></div><div class="grid g2"><div class="field"><label class="label" for="pw-o">Текущий пароль</label><input class="input" id="pw-o" type="password" name="old" autocomplete="current-password"></div><div class="field"><label class="label" for="pw-n">Новый пароль</label><input class="input" id="pw-n" type="password" name="nw" minlength="6" autocomplete="new-password"><div class="hint">Минимум 6 символов</div></div></div><button class="btn">Изменить пароль</button></form>
     ${u.role === 'student' ? `<div class="card"><div class="card-head"><h2>Цель на день</h2></div><p class="small muted mb">Сколько заданий в день делать. Прогресс виден на главной, в карточке «План на день».</p><div class="seg" role="radiogroup" aria-label="Цель на день">${DAY_GOALS.map(n => `<button class="${dayGoal(u) === n ? 'on' : ''}" data-act="s-goal" data-v="${n}" role="radio" aria-checked="${dayGoal(u) === n}" aria-label="${n} ${plural(n, 'задание', 'задания', 'заданий')} в день">${n}</button>`).join('')}</div></div>` : ''}
     <div class="card"><div class="card-head"><h2>Данные в браузере</h2></div><p class="small muted">Все данные хранятся только в этом браузере. Если что-то пошло не так, можно вернуть демо-данные.</p><div class="row wrap mt"><button class="btn sm" data-act="reset-data">${I('refresh', 's16')} Сбросить демо-данные</button><button class="btn sm ghost" data-act="logout">${I('logout', 's16')} Выйти из аккаунта</button></div></div>
+    ${leaveCard(u)}
     </div>`;
 }
 function settingsAfter() {
@@ -341,7 +342,9 @@ function showLessonResults({ lesson, classroom, sid }, celebrate) {
   openLessonFinishDialog(`${party.scene}<div class="finish-header"><h2 id="finish-title" tabindex="-1" autofocus>${party.title}</h2><p translate="no">${esc(lesson.title)}</p></div>
     <div class="finish-metrics"><div><strong>${stats.total ? stats.pct : 100}%</strong><span>${stats.total ? `сделано ${stats.done} из ${stats.total}` : 'выполнено'}</span></div>${auto ? `<div><strong>${correct}/${auto}</strong><span>верно с автопроверкой</span></div>` : ''}${remaining ? `<div><strong>${remaining}</strong><span>пропущено</span></div>` : ''}</div>
     ${sections.some(section => section.total) ? `<details class="finish-details"><summary>По разделам</summary><ul class="finish-section-list">${sections.filter(section => section.total).map(section => `<li><div><span>${esc(section.title)}</span><strong>${section.done}/${section.total}</strong></div></li>`).join('')}</ul></details>` : ''}
+    ${reviewBox(classroom.id, lesson.id)}
     <div class="modal-actions finish-actions"><a class="btn ${next ? '' : 'primary'}" href="#/s/path/${classroom.id}" data-act="modal-close">${I('map', 's16')} Мой путь</a>${next ? `<a class="btn primary" href="#/s/lesson/${classroom.id}/${next.id}" data-act="modal-close">Следующий урок ${I('right', 's16')}</a>` : ''}</div>`, 'finish-dialog finish-party');
+  reviewFill();
 }
 
 const SACT = {
@@ -379,7 +382,7 @@ function pathAchievements(c, sid, p) {
     ['mountain', 'Этап пройден', p.stages.some(s => s.done && s.items.length), ''],
     ['capitol', 'Тест без ошибок', perfect, ''],
     ['college', '100 слов', words >= 100, `${Math.min(words, 100)} / 100`],
-    ['losangeles', 'Класс окончен', p.finished, `${p.done} / ${p.total}`],
+    ['losangeles', 'Курс пройден', p.finished, `${p.done} / ${p.total}`],
   ];
 }
 /* ---------- daily goal (used by «План на день») ---------- */

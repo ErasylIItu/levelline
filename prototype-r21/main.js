@@ -9,14 +9,19 @@ function route() {
   return { parts: p.split('/').filter(Boolean), q, path: p };
 }
 const NAV = {
-  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
+  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Курсы', 't/class|t/course|t/view'], ['#/t/students', 'users', 'Студенты', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], ['#/t/team', 'key', 'Команда', 't/team'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
   student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson'], ['#/s/path', 'map', 'Мой путь', 's/path', 'Путь'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
+// A curator has the same pages without editing (see CURATOR_PAGES).
+NAV.curator = NAV.teacher.filter(n => n[0] !== '#/t/team').map(n => n[0] === '#/t/classes' ? [n[0], n[1], 'Мои группы', n[3], 'Группы'] : n);
+const CURATOR_PAGES = ['home', 'classes', 'class', 'students', 'materials', 'material', 'lesson', 'view', 'rating', 'messages'];
 // Bottom bar on phones: five items, the rest stay in the side menu (a student's profile also opens from the picture at the top).
 const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/path', '#/s/words', '#/s/games', '#/s/rating'] };
+BOTTOM.curator = BOTTOM.teacher;
 function navCount(n) {
   const u = me();
-  if (u.role === 'teacher' && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
+  if (n[0] === '#/t/team') return (S.requests || []).length;
+  if (isStaff(u) && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
   if (u.role === 'student' && n[0] === '#/s/messages') return unreadComments(u);
   if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
   return 0;
@@ -41,7 +46,7 @@ const SKYLINE = `<svg class="side-city" viewBox="0 0 256 210" preserveAspectRati
 let lessonBack = '#/s/home'; // the page the student opened the lesson from
 function shell(content, opts = {}) {
   const u = me(), r = route(), path = r.parts.join('/');
-  const unread = (S.notifications[u.id] || []).filter(n => !n.read).length;
+  const unread = bells(u).filter(n => !n.read).length;
   const isOn = n => n[3].split('|').some(p => path.startsWith(p));
   const item = n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = isOn(n), cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых">${cnt}</span>` : ''}</a>`; };
   const expanded = sidebarExpanded();
@@ -50,9 +55,9 @@ function shell(content, opts = {}) {
   // Inside a lesson a phone shows only this bar: back and the name of the lesson. The menus are hidden in styles.css (body.in-lesson).
   const bar = opts.lesson ? `<header class="lesson-bar"><a class="btn icon ghost" href="${esc(lessonBack)}" aria-label="Выйти из урока">${I('left', 's24')}</a><span class="lesson-bar-title" translate="no">${esc(opts.lesson)}</span>${LP ? lionMini() : ''}</header>` : '';
   return `${bar}<header class="top"><button type="button" class="btn icon ghost burger" data-act="menu" aria-controls="main-sidebar" aria-expanded="${expanded}" aria-label="${expanded ? 'Свернуть меню' : 'Открыть меню'}">${I('menu')}</button><span class="top-logo">${logo()}</span>
-    <div class="top-search search"><label class="sr" for="top-q">Поиск</label>${I('search')}<input class="input" id="top-q" type="search" autocomplete="off" placeholder="${u.role === 'teacher' ? 'Поиск классов, учеников, уроков…' : 'Поиск уроков, слов, материалов…'}" aria-controls="top-results" aria-expanded="false"><div class="top-results" id="top-results" role="listbox" hidden></div></div><span class="grow"></span>
+    <div class="top-search search"><label class="sr" for="top-q">Поиск</label>${I('search')}<input class="input" id="top-q" type="search" autocomplete="off" placeholder="${isStaff(u) ? 'Поиск групп, студентов, уроков…' : 'Поиск уроков, слов, материалов…'}" aria-controls="top-results" aria-expanded="false"><div class="top-results" id="top-results" role="listbox" hidden></div></div><span class="grow"></span>
     <button class="btn icon ghost top-bell" data-act="bell" aria-label="Уведомления${unread ? `, новых: ${unread}` : ''}" title="Уведомления">${I('bell', 's24')}${unread ? '<span class="dot" aria-hidden="true"></span>' : ''}</button>
-    <button type="button" class="top-me" data-act="me-menu" aria-haspopup="menu" aria-label="Профиль: ${esc(u.name)}">${avatar(u)}<span class="top-me-text"><b>${first}</b><span>${u.role === 'teacher' ? 'Учитель' : 'Ученик'}</span></span>${I('down', 's16')}</button></header>
+    <button type="button" class="top-me" data-act="me-menu" aria-haspopup="menu" aria-label="Профиль: ${esc(u.name)}">${avatar(u)}<span class="top-me-text"><b>${first}</b><span>${ROLE_NAMES[u.role]}</span></span>${I('down', 's16')}</button></header>
   <div class="scrim" data-act="menu"></div>
   <aside class="side" id="main-sidebar" aria-label="Главное меню" ${expanded ? '' : 'inert'}><div class="side-logo">${logo()}</div><nav class="side-nav">${NAV[u.role].map(item).join('')}</nav>${SKYLINE}</aside>
   <main class="main" id="main"><div class="page ${opts.wide ? 'wide' : ''}${opts.wide === 'full' ? ' stretch' : ''}">${content}</div></main>
@@ -66,17 +71,18 @@ let verificationRole = null;
 function authRolePicker(mode) {
   const key = mode === 'login' ? 'loginRole' : 'role';
   const items = [
-    ['teacher', 'cap', 'Учитель', 'Создаю уроки и веду классы'],
-    ['student', 'user', 'Ученик', 'Учусь и выполняю задания'],
+    ['teacher', 'key', 'Админ'],
+    ['curator', 'users', 'Куратор'],
+    ['student', 'user', 'Студент'],
   ];
-  return `<div class="role-pick mt-l" data-role-mode="${mode}" role="radiogroup" aria-label="${mode === 'login' ? 'Выберите кабинет' : 'Кто вы'}">${items.map(([role, icon, title, description]) =>
-    `<button type="button" class="${AUI[key] === role ? 'on' : ''}" data-act="role" data-r="${role}" role="radio" aria-checked="${AUI[key] === role}">${I(icon, 's20')}<span class="b">${title}</span><span class="small muted">${description}</span></button>`
+  return `<div class="role-pick mt-l" data-role-mode="${mode}" role="radiogroup" aria-label="${mode === 'login' ? 'Выберите кабинет' : 'Кто вы'}">${items.map(([role, icon, title]) =>
+    `<button type="button" class="${AUI[key] === role ? 'on' : ''}" data-act="role" data-r="${role}" role="radio" aria-checked="${AUI[key] === role}">${I(icon, 's20')}<span class="b">${title}</span></button>`
   ).join('')}</div>`;
 }
 function registrationRoleHint() {
-  return AUI.role === 'teacher'
-    ? 'После подтверждения почты сразу откроется кабинет учителя.'
-    : 'После регистрации преподаватель сможет добавить вас в класс по email.';
+  return AUI.role === 'teacher' ? 'После подтверждения почты заявка уйдёт главному админу. Кабинет откроется, когда он её примет.'
+    : AUI.role === 'curator' ? 'После регистрации админ добавит вас в группу по этой почте.'
+    : 'После регистрации админ добавит вас в группу по этой почте.';
 }
 const AUTH_TITLE = {
   kk: 'Ағылшын тілі <br>курсына <br><em>қош келдіңіз!</em>',
@@ -98,7 +104,7 @@ function viewAuth(mode) {
   const form = mode === 'login'
     ? `<div class="auth-box auth-login"><h1>Вход</h1><p class="muted mt-s">Войдите в аккаунт и продолжайте учиться!</p>${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">${I('mail', 's16')}Электронная почта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" placeholder="Введите e-mail" required autofocus></div><div class="field"><label class="label" for="lf-p">${I('lock', 's16')}Пароль</label><div class="pass-wrap"><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" placeholder="Введите пароль" required><button type="button" class="pass-eye" data-act="pass-eye" aria-label="Показать пароль" aria-pressed="false">${I('eyeoff', 's20')}</button></div><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block auth-go">Войти ${I('arrowr', 's18')}</button></form>
       <p class="center mt small muted">Нет аккаунта? <a class="b" style="color:var(--brand-ink)" href="#/register">Зарегистрироваться</a></p>
-      ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Забыли пароль?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('cap', 's16')} Учитель</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Ученик</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте учителя и ученика в двух вкладках: изменения видны сразу.</p>`}</div>`
+      ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Забыли пароль?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('key', 's16')} Админ</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Студент</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте админа и студента в двух вкладках: изменения видны сразу.</p>`}</div>`
     : mode === 'verify'
     ? `<div class="auth-box"><h1>Подтвердите почту</h1><p class="muted mt-s">Введите код из последнего письма Level Line. Код можно использовать один раз.</p>
       <form id="verify-form" class="mt-l"><div class="field"><label class="label" for="verify-email">Электронная почта</label><input class="input" id="verify-email" name="email" type="email" autocomplete="email" value="${esc(verificationEmail)}" required></div>
@@ -122,7 +128,7 @@ function viewAuth(mode) {
 }
 function authAfter() {
   if (LL_CLOUD) { cloudAuthAfter(); return; }
-  const lf = $('#lf'); if (lf) lf.onsubmit = e => { e.preventDefault(); const err = $('#lf-err'); if (!lf.email.value.trim() || !lf.pass.value) { err.textContent = 'Введите почту и пароль'; return; } const u = login(lf.email.value, lf.pass.value); if (!u) { err.textContent = 'Неверная почта или пароль'; lf.pass.select(); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; };
+  const lf = $('#lf'); if (lf) lf.onsubmit = e => { e.preventDefault(); const err = $('#lf-err'); if (!lf.email.value.trim() || !lf.pass.value) { err.textContent = 'Введите почту и пароль'; return; } const u = login(lf.email.value, lf.pass.value); if (!u) { err.textContent = 'Неверная почта или пароль'; lf.pass.select(); return; } location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; };
   const rf = $('#rf'); if (rf) rf.onsubmit = e => {
     e.preventDefault(); const err = $('#rf-err'); const email = rf.email.value.trim();
     if (!rf.name.value.trim()) { err.textContent = 'Укажите имя'; rf.name.focus(); return; }
@@ -130,7 +136,7 @@ function authAfter() {
     if (rf.pass.value.length < 6) { err.textContent = 'Пароль — минимум 6 символов'; rf.pass.focus(); return; }
     if (S.users.some(x => norm(x.email) === norm(email))) { err.textContent = 'Такая почта уже зарегистрирована'; return; }
     const u = { id: uid('u'), role: AUI.role, name: rf.name.value.trim(), email, pass: pwHash(rf.pass.value, email), color: colorFor(email), created: Date.now() };
-    S.users.push(u); save(); sessionStorage.setItem(SKEY, u.id); location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; toast('Аккаунт создан', 'ok');
+    S.users.push(u); save(); sessionStorage.setItem(SKEY, u.id); location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; toast('Аккаунт создан', 'ok');
   };
 }
 
@@ -153,13 +159,13 @@ function cloudAuthAfter() {
   bind('#lf', '#lf-err', async (data, status) => {
     const selectedRole = AUI.loginRole;
     await Cloud.signIn(data.get('email').trim(), data.get('pass'),
-      done => { status.textContent = done ? '' : 'Много учеников входят одновременно, подождите…'; });
+      done => { status.textContent = done ? '' : 'Много студентов входят одновременно, подождите…'; });
     const actual = me()?.role;
-    if (selectedRole && actual && actual !== selectedRole) {
+    if (selectedRole && actual && actual !== selectedRole && !(selectedRole === 'teacher' && S.pending)) {
       await Cloud.signOut();
       location.hash = '#/login';
       render();
-      toast(`Эта почта зарегистрирована как ${roleName(actual)}. Выберите «${actual === 'teacher' ? 'Учитель' : 'Ученик'}» и войдите снова.`, 'err');
+      toast(`Эта почта зарегистрирована как ${roleName(actual)}. Выберите «${ROLE_NAMES[actual]}» и войдите снова.`, 'err');
       return;
     }
     goToCabinet();
@@ -189,7 +195,7 @@ function cloudAuthAfter() {
       try { await Cloud.signIn(email, pass); }
       catch { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.'; return; }
       const actual = me()?.role;
-      if (actual && actual !== chosenRole) {
+      if (actual && actual !== chosenRole && !(chosenRole === 'teacher' && S.pending)) {
         await Cloud.signOut();
         location.hash = '#/login';
         render();
@@ -308,9 +314,9 @@ function codeWait(kind = 'signup') {
   try { at = Number((localStorage.getItem(codeKey(kind)) || '').split('|')[0]) || 0; } catch {}
   return Math.max(0, Math.ceil((at + 60000 - Date.now()) / 1000));
 }
-const roleName = role => role === 'teacher' ? 'учитель' : 'ученик';
+const roleName = role => tr(ROLE_NAMES[role] || '').toLowerCase();
 function goToCabinet() {
-  location.hash = me()?.role === 'teacher' ? '#/t/home' : '#/s/home';
+  location.hash = isStaff() ? '#/t/home' : '#/s/home';
 }
 
 
@@ -367,13 +373,16 @@ function render() {
     goToCabinet(); return;
   }
   if (!p.length || ['login','register','recover','new-password','verify'].includes(p[0])) { goToCabinet(); return; }
-  if ((p[0] === 't' && u.role !== 'teacher') || (p[0] === 's' && u.role !== 'student')) { location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; return; }
+  if (isWaiting(u)) { document.title = 'Level Line'; document.body.classList.remove('full'); app.innerHTML = viewWaiting(u); mountSnow(); return; }
+  if ((p[0] === 't' && !isStaff(u)) || (p[0] === 's' && u.role !== 'student') || (p[0] === 't' && u.role === 'curator' && !CURATOR_PAGES.includes(p[1]))) { location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; return; }
   let html = '', after = null, full = false, wide = false, title = '';
   const k = p.join('/');
   if (k === 't/home') { html = viewTHome(r.q); title = 'Главная'; }
-  else if (k === 't/classes') { html = viewClasses(); after = classAfter; title = 'Классы'; }
-  else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = cls_(p[2])?.title; }
-  else if (k === 't/students') { html = viewStudents(); title = 'Ученики'; }
+  else if (k === 't/classes') { html = viewClasses(r.q); after = classAfter; title = canEdit(u) ? 'Курсы' : 'Мои группы'; }
+  else if (p[0] === 't' && p[1] === 'course') { html = viewCourse(p[2], r.q); after = classAfter; title = course(p[2])?.title; }
+  else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = S.classes.find(c => c.id === p[2])?.title; }
+  else if (k === 't/team') { html = viewTeam(); title = 'Команда'; }
+  else if (k === 't/students') { html = viewStudents(); title = 'Студенты'; }
   else if (k === 't/materials') { html = viewMaterials(); title = 'Материалы'; }
   else if (p[0] === 't' && p[1] === 'material') { html = viewMaterial(p[2]); title = matOf(p[2])?.title; }
   else if (p[0] === 't' && p[1] === 'lesson') { html = viewLessonEditor(p[2], r.q); wide = true; title = lessonOf(p[2])?.title; }
@@ -412,12 +421,13 @@ function searchItems(q) {
   if (!n) return out;
   if (u.role === 'student') {
     for (const c of myClasses(u)) for (const cl of c.lessons) if (lessonOpenFor(c, cl, u.id) && hit(lessonTitle(cl))) out.push(['bookOpen', lessonTitle(cl), c.title, `#/s/lesson/${c.id}/${cl.id}`]);
-    for (const c of myClasses(u)) if (hit(c.title)) out.push(['folder', c.title, 'Материалы класса', `#/s/materials?c=${c.id}`]);
+    for (const c of myClasses(u)) if (hit(c.title)) out.push(['folder', c.title, 'Материалы группы', `#/s/materials?c=${c.id}`]);
     for (const w of S.words[u.id] || []) if (hit(w.term) || hit(w.tr) || hit(wTr(w))) out.push(['dict', w.term, wTr(w) || 'Словарь', wordHref(w)]);
   } else {
-    for (const c of myClasses(u)) if (hit(c.title)) out.push(['cap', c.title, 'Класс', `#/t/class/${c.id}`]);
-    for (const id of [...new Set(myClasses(u).flatMap(c => c.students))]) { const st = userById(id); if (st && (hit(st.name) || hit(st.email))) out.push(['user', st.name, 'Ученик', '#/t/students']); }
-    for (const m of S.materials.filter(m => m.ownerId === u.id)) { if (hit(m.title)) out.push(['folder', m.title, 'Материал', `#/t/material/${m.id}`]); for (const lid of m.lessons) { const l = lessonOf(lid); if (l && hit(l.title)) out.push(['bookOpen', l.title, m.title, `#/t/lesson/${lid}`]); } }
+    for (const m of courses()) if (hit(m.title)) out.push(['cap', m.title, 'Курс', `#/t/course/${m.id}`]);
+    for (const c of myClasses(u)) if (hit(c.title)) out.push(['cap', c.title, 'Группа', `#/t/class/${c.id}`]);
+    for (const id of [...new Set(myClasses(u).flatMap(c => c.students))]) { const st = userById(id); if (st && (hit(st.name) || hit(st.email))) out.push(['user', st.name, 'Студент', '#/t/students']); }
+    for (const m of S.materials.filter(m => m.ownerId === deskId())) { if (hit(m.title)) out.push(['folder', m.title, 'Материал', `#/t/material/${m.id}`]); for (const lid of m.lessons) { const l = lessonOf(lid); if (l && hit(l.title)) out.push(['bookOpen', l.title, m.title, `#/t/lesson/${lid}`]); } }
   }
   return out.slice(0, 8);
 }
@@ -437,13 +447,13 @@ function searchAfter() {
 
 /* ---------- notifications ---------- */
 function bellMenu(btn) {
-  const u = me(), list = S.notifications[u.id] || [];
+  const list = bells();
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu'; m.id = 'ctx-menu'; m.style.width = '360px'; m.style.maxWidth = 'calc(100vw - 16px)';
   m.innerHTML = `<div class="row" style="padding:8px 10px"><b class="grow">Уведомления</b>${list.some(n => !n.read) ? '<button class="btn xs ghost" id="nt-all">Прочитать все</button>' : ''}</div><hr>${list.length ? list.slice(0, 12).map(n => `<button data-n="${n.id}" style="align-items:flex-start">${n.read ? '<span style="width:8px;flex:none"></span>' : '<span style="width:8px;height:8px;border-radius:50%;background:var(--brand);margin-top:7px;flex:none"></span>'}<span><span style="font-weight:${n.read ? 500 : 700}">${esc(n.text)}</span><span class="xs muted" style="display:block">${ago(n.at)}</span></span></button>`).join('') : `<div class="center muted small" style="padding:24px">${I('bell', 's24')}<p class="mt-s">Пока нет уведомлений</p></div>`}`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + 'px'; m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
-  m.onclick = e => { if (e.target.closest('#nt-all')) { list.forEach(n => n.read = true); save(); closeMenu(); render(); return; } const b = e.target.closest('[data-n]'); if (!b) return; const n = list.find(x => x.id === b.dataset.n); n.read = true; save(); closeMenu(); if (n.link && location.hash !== n.link) location.hash = n.link; else render(); };
+  m.onclick = e => { if (e.target.closest('#nt-all')) { bellRead(list); closeMenu(); render(); return; } const b = e.target.closest('[data-n]'); if (!b) return; const n = list.find(x => x.id === b.dataset.n); bellRead([n]); closeMenu(); if (n.link && location.hash !== n.link) location.hash = n.link; else render(); };
   watchMenu(btn);
 }
 
@@ -460,7 +470,7 @@ const MAINACT = {
     try { cloudRecovery = false; recoveryEmail = ''; AUI.loginRole = 'student'; verificationRole = null; await Cloud.signOut(); location.hash = '#/login'; render(); }
     catch (error) { toast(cloudError(error), 'err'); }
   },
-  'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = u.role === 'teacher' ? '#/t/home' : '#/s/home'; },
+  'demo': el => { const u = login(el.dataset.e, 'demo123'); if (!u) { toast('Демо-аккаунт не найден — сбросьте данные', 'err'); return; } location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; },
   'lang': el => {
     const v = el.dataset.lang, u = me();
     if (v === LANG) return;
@@ -495,10 +505,10 @@ const MAINACT = {
     watchMenu(el);
   },
   'toc-toggle': el => { if (innerWidth <= 1040) el.setAttribute('aria-expanded', String(el.closest('.toc').classList.toggle('open'))); },
-  'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
+  'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-группы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 
-const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, ROLEACT, GAMEACT, TRACT, WORDACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, REVACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
@@ -564,12 +574,13 @@ i18nStart();
       clearTimeout(slow);
       cloudReady = true;
       render();
+      const seen = () => JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions, S.notices, S.requests, S.admins, S.pending, me()?.role]);
       const sync = async () => {
         if (!me() || document.hidden || lsort || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
-        const before = JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions]);
+        const before = seen();
         if (await Cloud.changed()) {
           await Cloud.refresh();
-          if (before !== JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions])) render();
+          if (before !== seen()) render();
         }
         return true;
       };

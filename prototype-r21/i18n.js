@@ -71,7 +71,7 @@ function i18nText(node) {
   if (out !== t) node.data = out;
 }
 function i18nAttrs(el) {
-  if (i18nSkip(el)) return;
+  if (i18nSkip(el.tagName === 'TEXTAREA' ? el.parentElement : el)) return;
   for (const a of I18N_ATTRS) {
     const v = el.getAttribute(a);
     if (v && CYR.test(v)) { const out = tr(v); if (out !== v) el.setAttribute(a, out); }

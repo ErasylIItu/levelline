@@ -77,6 +77,6 @@ function lionParty(lesson, classroom, sid, celebrate) {
   const bits = celebrate ? `<div class="party-bits" aria-hidden="true">${Array.from({ length: 34 }, (_, i) => `<i style="left:${(i * 37) % 100}%;--c:${colors[i % 5]};--t:${(i * 53) % 360}deg;--s:${((i * 29) % 60) - 30}px;animation-delay:${(.25 + (i % 11) * .09).toFixed(2)}s"></i>`).join('')}</div>` : '';
   return {
     scene: `<div class="party ${celebrate ? 'is-live' : ''}" style="background-image:linear-gradient(180deg,rgba(58,22,112,0) 55%,rgba(43,18,92,.45)),url(media/ui/path/${place}-d-city.webp)" aria-hidden="true"><span class="party-rays"></span><span class="party-snow"></span><img class="party-lion" src="media/ui/path/lion-${cup ? 'cup' : 'jump'}.webp" alt=""></div>${bits}`,
-    title: p.finished ? 'Поздравляем, класс окончен!' : cup && p.stages.length > 1 ? 'Поздравляем, этап пройден!' : 'Поздравляем, урок окончен!',
+    title: p.finished ? 'Поздравляем, курс пройден!' : cup && p.stages.length > 1 ? 'Поздравляем, этап пройден!' : 'Поздравляем, урок окончен!',
   };
 }

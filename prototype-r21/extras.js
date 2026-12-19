@@ -31,7 +31,7 @@ T.test_timed = {
     return `<div class="timed-bar ${left <= 10 ? 'low' : ''}" data-timer="${esc(st.k)}" data-end="${end}" data-total="${total}" role="timer" aria-live="off"><span class="timed-clock">${I('clock', 's16')} <b data-timer-left>${fmtClock(left)}</b></span><span class="timed-track"><i style="width:${Math.min(100, left / total * 100)}%"></i></span></div>${T.test.render(ex, st)}`;
   },
   eval: (ex, d) => T.test.eval(ex, d),
-  editor: ex => `<div class="field"><label class="label" for="tt-time">Время на тест</label><select class="input" id="tt-time" name="time">${[[30, '30 секунд'], [60, '1 минута'], [90, '1,5 минуты'], [120, '2 минуты'], [180, '3 минуты'], [300, '5 минут'], [600, '10 минут'], [900, '15 минут'], [1200, '20 минут']].map(([v, l]) => `<option value="${v}" ${+ex.data.time === v ? 'selected' : ''}>${l}</option>`).join('')}</select><div class="hint">Ученик нажимает «Начать», и идёт обратный отсчёт. Когда время выйдет, ответы отправятся автоматически.</div></div>${T.test.editor(ex)}`,
+  editor: ex => `<div class="field"><label class="label" for="tt-time">Время на тест</label><select class="input" id="tt-time" name="time">${[[30, '30 секунд'], [60, '1 минута'], [90, '1,5 минуты'], [120, '2 минуты'], [180, '3 минуты'], [300, '5 минут'], [600, '10 минут'], [900, '15 минут'], [1200, '20 минут']].map(([v, l]) => `<option value="${v}" ${+ex.data.time === v ? 'selected' : ''}>${l}</option>`).join('')}</select><div class="hint">Студент нажимает «Начать», и идёт обратный отсчёт. Когда время выйдет, ответы отправятся автоматически.</div></div>${T.test.editor(ex)}`,
   read: f => ({ time: +f.time.value || 120, ...T.test.read(f) }),
 };
 setInterval(() => {
@@ -87,7 +87,7 @@ T.video_quiz = {
   editor: ex => {
     const base = T.test.editor(ex).replace(/<span class="ex-num">(\d+)<\/span>/g, (_, n) => `<span class="ex-num">${n}</span><input class="input q-at" value="${fmtClock(+ex.data.qs[n - 1]?.at || 0)}" aria-label="Время вопроса ${n}" title="Когда остановить видео (мин:сек)" style="width:76px;flex:none">`);
     return `<div class="field"><label class="label" for="vq-url">Ссылка на YouTube или видеофайл</label><input class="input" id="vq-url" name="url" value="${esc(ex.data.url)}" placeholder="https://www.youtube.com/watch?v=…">${LL_CLOUD ? `<div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить видеофайл<input type="file" accept="video/mp4,video/webm,video/quicktime" data-upload-video hidden></label><span class="hint">mp4, webm или mov до 50 МБ</span></div>` : ''}</div>
-      <div class="hint mb">У каждого вопроса укажите время <span class="syntax">мин:сек</span> — в этот момент видео остановится и ученик ответит.</div>${base}`;
+      <div class="hint mb">У каждого вопроса укажите время <span class="syntax">мин:сек</span> — в этот момент видео остановится и студент ответит.</div>${base}`;
   },
   read: f => {
     const data = T.test.read(f);
@@ -175,7 +175,7 @@ T.pdf = {
   editor: ex => `<span class="label">PDF-файл</span><div class="rec">${ex.data.url ? `<span class="ibox">${I('fileText')}</span><span class="grow small b">${esc(ex.data.name || 'Документ прикреплён')}</span>` : `<span class="ibox">${I('fileText')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${ex.data.url ? 'Заменить' : 'Загрузить PDF'}<input type="file" accept="application/pdf" data-upload-pdf hidden></label></div>
     <input type="hidden" name="file" value="${esc(isOwnFile(ex.data.url) ? ex.data.url : '')}"><input type="hidden" name="fname" value="${esc(ex.data.name || '')}">
     <div class="field mt"><label class="label" for="pdf-url">…или ссылка на PDF</label><input class="input" id="pdf-url" name="url" value="${esc(isOwnFile(ex.data.url) ? '' : ex.data.url)}" placeholder="https://example.com/file.pdf"></div>
-    <div class="hint">До ${LL_CLOUD ? '50' : '3'} МБ. На телефоне ученик сможет открыть документ на весь экран.</div>`,
+    <div class="hint">До ${LL_CLOUD ? '50' : '3'} МБ. На телефоне студент сможет открыть документ на весь экран.</div>`,
   read: f => { const url = f.url.value.trim(); return { url: url || f.file.value, name: url ? '' : f.fname.value }; },
 };
 
@@ -214,7 +214,7 @@ function embedType(label, icon, hosts, help, toEmbed, slides = false) {
   };
 }
 T.wordwall = embedType('Wordwall', 'grid', ['wordwall.net'],
-  'В Wordwall нажмите «Поделиться» → «Встроить» и скопируйте код. Обычная ссылка на задание тоже подойдёт — ученик откроет его в новой вкладке.',
+  'В Wordwall нажмите «Поделиться» → «Встроить» и скопируйте код. Обычная ссылка на задание тоже подойдёт — студент откроет его в новой вкладке.',
   url => /\/embed\//.test(new URL(url).pathname) ? url : null);
 T.genially = embedType('Genially', 'layers', ['genial.ly', 'genially.com'],
   'В Genially нажмите «Поделиться» и скопируйте ссылку или код встраивания.',

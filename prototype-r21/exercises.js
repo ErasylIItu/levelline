@@ -163,7 +163,7 @@ T.gap_drag = {
     return `${st.inter ? words : ''}<div class="gap-text drag-text ${live ? 'is-live' : ''}">${text.split('<br>').map(line => `<div class="drag-line">${line || '&nbsp;'}</div>`).join('')}</div>`;
   },
   eval: (ex, d) => { const bank = T.gap_drag.bank(ex); return gapsOf(ex.data.text).map(g => d.p?.[g.i] != null && norm(bank[d.p[g.i]]) === norm(g.raw.split('/')[0])); },
-  editor: ex => `<span class="label">Текст с пропусками</span>${richField('text', ex.data.text, tr('Текст с пропусками'), 6)}<div class="hint">Слово для пропуска в скобках: <span class="syntax">[ответ]</span>. Ученик соберёт ответы из перемешанного банка слов. <b id="gap-count"></b></div>`,
+  editor: ex => `<span class="label">Текст с пропусками</span>${richField('text', ex.data.text, tr('Текст с пропусками'), 6)}<div class="hint">Слово для пропуска в скобках: <span class="syntax">[ответ]</span>. Студент соберёт ответы из перемешанного банка слов. <b id="gap-count"></b></div>`,
   read: f => ({ text: f.text.value }),
 };
 
@@ -194,7 +194,7 @@ T.pic_drag = {
     return `<span class="label">Картинки и слова</span><input type="hidden" name="items" value="${esc(JSON.stringify(items))}">
       <div class="pic-edit">${items.map((x, i) => `<div class="pic-edit-row"><img src="${esc(x.img)}" alt="Картинка ${i + 1}"><input class="input pic-w" data-i="${i}" value="${esc(x.w || '')}" placeholder="Слово к картинке" aria-label="Слово к картинке ${i + 1}" autocomplete="off"><button type="button" class="btn icon sm ghost" data-act="pic-del" data-i="${i}" aria-label="Удалить картинку ${i + 1}">${I('trash', 's16')}</button></div>`).join('')}</div>
       <div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить картинки<input type="file" accept="image/*" multiple data-upload-pics hidden></label></div>
-      <div class="hint">Можно выбрать сразу несколько картинок, до ${PIC_MAX}. Рядом с каждой напишите слово или короткую фразу: ученик увидит слова вперемешку.</div>`;
+      <div class="hint">Можно выбрать сразу несколько картинок, до ${PIC_MAX}. Рядом с каждой напишите слово или короткую фразу: студент увидит слова вперемешку.</div>`;
   },
   read: f => {
     let items = []; try { items = JSON.parse(f.items.value || '[]'); } catch {}
@@ -208,15 +208,15 @@ T.test = {
   def: () => ({ qs: [{ q: 'Вопрос', opts: [{ t: 'Верный ответ', c: true }, { t: 'Неверный', c: false }] }] }),
   render: (ex, st) => ex.data.qs.map((q, qi) => {
     const multi = q.multi ?? q.opts.filter(o => o.c).length > 1, sel = st.d.s?.[qi] || [];
-    return `<div class="q"><div class="q-t">${ex.data.qs.length > 1 ? `<span class="faint question-number">${qi + 1}.</span>` : ''}<span class="question-text">${esc(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${q.opts.map((o, oi) => {
+    return `<div class="q"><div class="q-t">${ex.data.qs.length > 1 ? `<span class="faint question-number">${qi + 1}.</span>` : ''}<span class="question-text">${esc(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}${st.final && st.res ? `<span class="badge ${st.res[qi] ? 'ok' : 'bad'}">${I(st.res[qi] ? 'check' : 'x')} ${st.res[qi] ? 'Верно' : 'Неверно'}</span>` : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${q.opts.map((o, oi) => {
       let c = sel.includes(oi) ? 'sel' : '';
-      if (st.res) { if (sel.includes(oi)) c = (q.multi != null ? st.res[qi] : o.c) ? 'ok' : 'bad'; else if (st.reveal && o.c) c = 'ok'; }
+      if (st.res) { if (sel.includes(oi)) c = (q.multi != null || st.final && st.ctx.mode === 'student' ? st.res[qi] : o.c) ? 'ok' : 'bad'; else if (st.reveal && o.c) c = 'ok'; }
       else if (st.reveal && o.c) c += ' ok';
       return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="t-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span>${esc(o.t)}</button>`;
     }).join('')}</div></div>`;
   }).join(''),
   eval: (ex, d) => ex.data.qs.map((q, qi) => { const sel = (d.s?.[qi] || []).slice().sort().join(','); const right = q.opts.map((o, i) => o.c ? i : -1).filter(i => i >= 0).join(','); return sel === right; }),
-  editor: ex => `<div id="qed">${ex.data.qs.map((q, qi) => `<div class="qb" data-qi="${qi}"><div class="row"><span class="ex-num">${qi + 1}</span><input class="input q-text" value="${esc(q.q)}" placeholder="Вопрос" aria-label="Вопрос ${qi + 1}"><button type="button" class="btn icon sm ghost" data-act="q-del" data-qi="${qi}" aria-label="Удалить вопрос" title="Удалить вопрос">${I('trash')}</button></div>${q.opts.map((o, oi) => `<div class="opt-row"><input type="checkbox" class="check o-c" ${o.c ? 'checked' : ''} aria-label="Правильный ответ" title="Отметить правильным"><input class="input o-text" value="${esc(o.t)}" placeholder="Вариант ответа" aria-label="Вариант ${oi + 1}"><button type="button" class="btn icon sm ghost" data-act="o-del" data-qi="${qi}" data-oi="${oi}" aria-label="Удалить вариант">${I('x')}</button></div>`).join('')}<button type="button" class="btn xs ghost mt-s" data-act="o-add" data-qi="${qi}">${I('plus', 's16')} Добавить ответ</button></div>`).join('')}</div><button type="button" class="add-ex mt" data-act="q-add">${I('plus')} Добавить вопрос</button><div class="hint">Отметьте галочкой правильные ответы. Если правильных несколько, ученик увидит подсказку «несколько ответов».</div>`,
+  editor: ex => `<div id="qed">${ex.data.qs.map((q, qi) => `<div class="qb" data-qi="${qi}"><div class="row"><span class="ex-num">${qi + 1}</span><input class="input q-text" value="${esc(q.q)}" placeholder="Вопрос" aria-label="Вопрос ${qi + 1}"><button type="button" class="btn icon sm ghost" data-act="q-del" data-qi="${qi}" aria-label="Удалить вопрос" title="Удалить вопрос">${I('trash')}</button></div>${q.opts.map((o, oi) => `<div class="opt-row"><input type="checkbox" class="check o-c" ${o.c ? 'checked' : ''} aria-label="Правильный ответ" title="Отметить правильным"><input class="input o-text" value="${esc(o.t)}" placeholder="Вариант ответа" aria-label="Вариант ${oi + 1}"><button type="button" class="btn icon sm ghost" data-act="o-del" data-qi="${qi}" data-oi="${oi}" aria-label="Удалить вариант">${I('x')}</button></div>`).join('')}<button type="button" class="btn xs ghost mt-s" data-act="o-add" data-qi="${qi}">${I('plus', 's16')} Добавить ответ</button></div>`).join('')}</div><button type="button" class="add-ex mt" data-act="q-add">${I('plus')} Добавить вопрос</button><div class="hint">Отметьте галочкой правильные ответы. Если правильных несколько, студент увидит подсказку «несколько ответов».</div>`,
   read: f => ({ qs: $$('.qb', f).map(b => ({ q: $('.q-text', b).value, opts: $$('.opt-row', b).map(r => ({ t: $('.o-text', r).value, c: $('.o-c', r).checked })) })) }),
 };
 
@@ -245,7 +245,7 @@ T.pic_input = {
     + picGrid(ex, st, c => `<input class="gap ${c.state}" data-gi="${c.i}" data-live="1" value="${esc(c.done ? c.value : st.d.g?.[c.i] || '')}" ${c.open ? '' : 'disabled'} aria-label="${esc(c.label)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" ${c.title}>`),
   eval: (ex, d) => ex.data.items.map((x, i) => String(x.w || '').split('/').map(loose).includes(loose(d.g?.[i]))),
   answers: (ex, i) => { const raw = String(ex.data.items[i].w || ''); return { list: raw.split('/'), free: !raw.trim(), show: raw.split('/')[0].trim() }; },
-  editor: ex => T.pic_drag.editor(ex).replace('Рядом с каждой напишите слово или короткую фразу: ученик увидит слова вперемешку.', 'Рядом с каждой напишите правильное слово. Если подходят несколько, поставьте между ними «/».'),
+  editor: ex => T.pic_drag.editor(ex).replace('Рядом с каждой напишите слово или короткую фразу: студент увидит слова вперемешку.', 'Рядом с каждой напишите правильное слово. Если подходят несколько, поставьте между ними «/».'),
 };
 T.pic_select = {
   label: 'Картинка: выбери слово', icon: 'image', auto: true, instant: true, picked: true,
@@ -262,7 +262,7 @@ T.pic_select = {
   },
   eval: (ex, d) => ex.data.items.map((x, i) => !!d.g?.[i] && loose(d.g[i]) === loose(x.w)),
   answers: (ex, i) => { const w = String(ex.data.items[i].w || '').trim(); return { list: [w], free: false, show: w, tries: picTries(ex) }; },
-  editor: ex => T.pic_drag.editor(ex).replace('ученик увидит слова вперемешку.', 'ученик выберет нужное из списка всех слов.'),
+  editor: ex => T.pic_drag.editor(ex).replace('студент увидит слова вперемешку.', 'студент выберет нужное из списка всех слов.'),
 };
 T.truefalse = {
   label: 'Верно / неверно', icon: 'toggle', auto: true, instant: true,
@@ -363,7 +363,7 @@ T.order_sentence = {
     ${st.reveal && (!st.res || !st.res[si]) ? `<div class="right-ans mt-s" style="margin-left:0">${esc(s)}</div>` : ''}</div>`;
   }).join(''),
   eval: (ex, d) => ex.data.items.map((s, si) => { const w = s.split(/\s+/); return norm((d.b?.[si] || []).map(i => w[i]).join(' ')) === norm(s); }),
-  editor: ex => `<label class="label">Предложения — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.join('\n'))}</textarea><div class="hint">Пробел разделяет плитки. Ученик соберёт предложение из перемешанных слов.</div>`,
+  editor: ex => `<label class="label">Предложения — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.join('\n'))}</textarea><div class="hint">Пробел разделяет плитки. Студент соберёт предложение из перемешанных слов.</div>`,
   read: f => ({ items: lines(f.lines.value) }),
 };
 
@@ -384,7 +384,7 @@ T.order_text = {
     return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строку на нужное место или используйте стрелки.</span><span class="order-touch-guide">Удерживайте строку и перетащите её или используйте стрелки.</span></p>' : ''}<ol class="order-list ${st.inter ? 'is-sortable' : ''}" aria-label="Строки упражнения">${rows}</ol>${solution}`;
   },
   eval: (ex, d) => (d.o || []).map((li, k) => li === k),
-  editor: ex => `<label class="label">Строки в правильном порядке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.lines.join('\n'))}</textarea><div class="hint">Каждая строка — отдельный кусок. Ученик получит их перемешанными.</div>`,
+  editor: ex => `<label class="label">Строки в правильном порядке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.lines.join('\n'))}</textarea><div class="hint">Каждая строка — отдельный кусок. Студент получит их перемешанными.</div>`,
   read: f => ({ lines: lines(f.lines.value) }),
 };
 
@@ -437,8 +437,8 @@ T.audio = {
       <input type="range" class="au-seek" data-au-seek min="0" max="1000" step="1" value="0" aria-label="Перемотка" ${out ? 'disabled' : ''}>
       <span class="au-time xs b nowrap">0:00 / 0:00</span>
       <button class="btn sm ghost au-speed" data-act="au-speed" aria-label="Скорость воспроизведения" title="Скорость">1×</button></div>
-      ${limited ? `<p class="hint au-left">${out ? 'Прослушивания закончились' : `Можно прослушать ещё ${d.maxPlays - plays} из ${d.maxPlays}`}</p>` : (st.ctx.teacher && d.maxPlays ? `<p class="hint">Ученик сможет прослушать ${d.maxPlays} ${plural(d.maxPlays, 'раз', 'раза', 'раз')}</p>` : '')}
-      ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от учеников' : ''}</summary><p class="mt-s muted">${txt(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
+      ${limited ? `<p class="hint au-left">${out ? 'Прослушивания закончились' : `Можно прослушать ещё ${d.maxPlays - plays} из ${d.maxPlays}`}</p>` : (st.ctx.teacher && d.maxPlays ? `<p class="hint">Студент сможет прослушать ${d.maxPlays} ${plural(d.maxPlays, 'раз', 'раза', 'раз')}</p>` : '')}
+      ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от студентов' : ''}</summary><p class="mt-s muted">${txt(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
   },
   editor: ex => { const d = ex.data, isFile = isOwnFile(d.src); return `<span class="label">Аудиофайл</span>
     <div class="rec">${d.src ? `<audio controls src="${esc(d.src)}" style="flex:1;min-width:0"></audio>` : `<span class="ibox">${I('headphones')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${isFile ? 'Заменить файл' : 'Загрузить файл'}<input type="file" accept="audio/*" data-upload-audio hidden></label></div>
@@ -447,8 +447,8 @@ T.audio = {
     <div class="field mt"><label class="label" for="au-url">…или ссылка на аудио</label><input class="input" id="au-url" name="url" value="${esc(isFile ? '' : d.src || '')}" placeholder="https://example.com/audio.mp3"></div>
     <div class="hint">mp3, m4a, wav или ogg, до ${LL_CLOUD ? '50' : '3'} МБ.</div>
     <div class="field mt"><label class="label" for="au-tr">Транскрипция</label><textarea class="input" id="au-tr" name="transcript" rows="4" placeholder="Текст записи">${esc(d.transcript ?? d.text ?? '')}</textarea></div>
-    <label class="row mb" style="cursor:pointer"><input type="checkbox" class="check" name="showTr" ${d.showTr !== false ? 'checked' : ''}> <span class="small">Показывать ученику кнопку «Показать транскрипцию»</span></label>
-    <div class="field"><label class="label" for="au-max">Сколько раз ученик может прослушать</label><select class="input" id="au-max" name="maxPlays">${[[0, 'Без ограничений'], [1, '1 раз'], [2, '2 раза'], [3, '3 раза']].map(([v, l]) => `<option value="${v}" ${+d.maxPlays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`; },
+    <label class="row mb" style="cursor:pointer"><input type="checkbox" class="check" name="showTr" ${d.showTr !== false ? 'checked' : ''}> <span class="small">Показывать студенту кнопку «Показать транскрипцию»</span></label>
+    <div class="field"><label class="label" for="au-max">Сколько раз студент может прослушать</label><select class="input" id="au-max" name="maxPlays">${[[0, 'Без ограничений'], [1, '1 раз'], [2, '2 раза'], [3, '3 раза']].map(([v, l]) => `<option value="${v}" ${+d.maxPlays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`; },
   read: f => { const url = f.url.value.trim(), src = url || f.src.value; return { src, name: url ? '' : f.fname.value, transcript: f.transcript.value, showTr: f.showTr.checked, maxPlays: +f.maxPlays.value, source: src === f.originalSrc.value ? f.mediaSource.value : '', transcriptLabel: f.transcriptLabel.value }; },
 };
 /* audio player wiring (events from <audio> do not bubble — listen in capture phase) */
@@ -500,7 +500,7 @@ T.voice = {
   def: () => ({ prompt: 'Расскажите о себе за 30 секунд.', limit: 30 }),
   render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p>${LL_CLOUD && st.ctx.mode === 'student' ? (recRestore(), '') : ''}<div class="rec${st.inter && recWaiting(st.k) && REC.k !== st.k ? ' rec-wait' : ''}">${st.inter && recWaiting(st.k) && REC.k !== st.k ? recWaitHtml(st.k) : st.d.audio && REC.k !== st.k ? `<audio controls ${mediaSrc(st.d.audio)} style="flex:1;min-width:0"></audio>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="rec-live grow"><span class="rec-wave" id="rec-wave" aria-hidden="true">${'<i></i>'.repeat(REC_BARS)}</span><span class="small b rec-time"><span id="rec-t">${REC.t}</span> / ${ex.data.limit} с</span></span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
     ${st.inter ? (REC.k === st.k ? `<button class="btn danger sm" data-act="rec-stop">Остановить</button>` : `<button class="btn primary sm" data-act="rec-start">${I('mic', 's16')} ${st.d.audio || recWaiting(st.k) ? 'Перезаписать' : 'Записать'}</button>`) : ''}</div>`,
-  editor: ex => `<span class="label">Что ученик должен сказать</span>${richField('prompt', ex.data.prompt, tr('Что ученик должен сказать'), 4)}<div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>${aiFields(ex, 'Ученик может проверить этот ответ с ИИ, если проверка включена в настройках класса')}`,
+  editor: ex => `<span class="label">Что студент должен сказать</span>${richField('prompt', ex.data.prompt, tr('Что студент должен сказать'), 4)}<div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>${aiFields(ex, 'Студент может проверить этот ответ с ИИ, если проверка включена в настройках группы')}`,
   read: f => ({ prompt: f.prompt.value, limit: +f.limit.value, ...aiRead(f) }),
   filled: d => !!d.audio,
 };
@@ -521,7 +521,7 @@ T.essay = {
   render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p><textarea class="input" data-essay rows="6" ${st.inter ? '' : 'disabled'} placeholder="${esc(tr('Ваш ответ…'))}" aria-label="Ответ">${esc(st.d.text || '')}</textarea><div class="hint" data-wc>${essayCount(ex.data, essayWords(st.d.text))}</div>`,
   editor: ex => `<span class="label">Задание</span>${richField('prompt', ex.data.prompt, tr('Задание'), 4)}<div class="hint">Оценку за эссе ставите вы: прочитаете ответ в уроке и оставите комментарий.</div>
     <div class="row wrap gap-l mt" style="align-items:flex-end"><div class="field" style="margin:0"><label class="label" for="es-min">Слов от</label><input class="input" id="es-min" name="minWords" type="number" min="0" max="2000" value="${+ex.data.minWords || ''}" style="width:110px"></div><div class="field" style="margin:0"><label class="label" for="es-max">Слов до</label><input class="input" id="es-max" name="maxWords" type="number" min="0" max="2000" value="${+ex.data.maxWords || ''}" style="width:110px"></div></div>
-    ${aiFields(ex, 'Ученик может проверить это эссе с ИИ, если проверка включена в настройках класса')}`,
+    ${aiFields(ex, 'Студент может проверить это эссе с ИИ, если проверка включена в настройках группы')}`,
   read: f => {
     const n = el => Math.min(2000, Math.max(0, Math.round(+el.value) || 0)), min = n(f.minWords), max = n(f.maxWords);
     return { prompt: f.prompt.value, ...(min ? { minWords: min } : {}), ...(max ? { maxWords: Math.max(min, max) } : {}), ...aiRead(f) };
@@ -533,7 +533,7 @@ T.photo = {
   label: 'Фотоответ', icon: 'camera', review: true,
   def: () => ({ prompt: 'Выполните задание в тетради и прикрепите фото.' }),
   render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p>${st.d.img ? `<div class="media mb"><img ${mediaSrc(st.d.img)} alt="Фото ответа" style="max-height:340px"></div>` : (!st.inter ? '<p class="small muted">Фото ещё не прикреплено</p>' : '')}${st.inter ? `<label class="btn sm">${I('camera', 's16')} ${st.d.img ? 'Заменить фото' : 'Прикрепить фото'}<input type="file" accept="image/*" data-photo hidden></label>` : ''}`,
-  editor: ex => `<span class="label">Задание для письменной работы</span>${richField('prompt', ex.data.prompt, tr('Задание для письменной работы'), 4)}<div class="hint">Ученик выполнит задание на бумаге и прикрепит фото. Вы посмотрите его в уроке и оставите комментарий.</div>`,
+  editor: ex => `<span class="label">Задание для письменной работы</span>${richField('prompt', ex.data.prompt, tr('Задание для письменной работы'), 4)}<div class="hint">Студент выполнит задание на бумаге и прикрепит фото. Вы посмотрите его в уроке и оставите комментарий.</div>`,
   read: f => ({ prompt: f.prompt.value }),
   filled: d => !!d.img,
 };
@@ -553,7 +553,7 @@ T.divider = {
 
 const TEMPLATE_GROUPS = [
   ['Слова и пропуски', ['gap_drag', 'gap_input', 'gap_select', 'pic_drag', 'pic_input', 'pic_select']],
-  ['Тесты', ['test', 'truefalse']],
+  ['Тесты', ['final', 'test', 'truefalse']],
   ['Расставь по порядку', ['order_sentence', 'columns', 'order_text', 'unscramble', 'match']],
   ['Медиа', ['image', 'video', 'audio']],
   ['Голос и письмо', ['voice', 'essay', 'photo']],
@@ -613,14 +613,14 @@ function exState(ex, ctx) {
     // Three tries: right parts stay locked, wrong ones stay red until the student changes them.
     lock = A.items; res = A.items.map((x, i) => x ? true : retryPart(ex, d, i) === retryPart(ex, A.v, i) ? false : null);
   } else if (Array.isArray(A?.shown) && !A.partial) { shown = A.shown; reveal = false; }
-  if (t.review && A?.review && !EDITING[k]) inter = false;
+  // An answer the AI check sent stays open: the student may fix it and check again (ai.js).
+  if (t.review && A?.review && !EDITING[k] && !(A.ai && ctx.mode === 'student')) inter = false;
   if (locked) inter = false;
   const f = finalOf(ex, ctx);
   if (f && ctx.mode === 'student') {
-    // The final test can be retaken even after the lesson was finished; answers stay hidden until it is over.
-    const FA = A?.final ? A : null;
-    if (f.retake) { res = null; reveal = false; inter = !FA || !!RETAKE[k]; }
-    else if (FA) { res = FA.items || null; inter = false; reveal = reveal && !LL_CLOUD; }
+    // The final test can be taken again even after the lesson was finished. Right and wrong marks, never the right answers.
+    const again = !A?.final || f.retake && !!RETAKE[k];
+    res = again ? null : A.items || null; inter = again; reveal = false;
   }
   return { k, A, d, res, inter, reveal, locked, ctx, final: f, shown, lock };
 }
@@ -629,9 +629,9 @@ function commentBlock(ex, st) {
   const c = S.comments?.[st.k];
   if (st.ctx.canComment) {
     if (!st.A) return '';
-    return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Комментарий ученику</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea><div class="row wrap mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить комментарий' : 'Отправить комментарий'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Ученик увидит комментарий под своим ответом</span>' : ''}</div></div>`;
+    return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Отзыв студенту</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea>${markPicker(c)}<div class="row wrap mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить' : 'Отправить'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Студент увидит комментарий под своим ответом</span>' : ''}</div></div>`;
   }
-  if (c && st.ctx.mode !== 'preview') { const by = userById(c.by); return `<div class="t-comment">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Учитель')} <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${txt(c.text)}</div></div>`; }
+  if (c && st.ctx.mode !== 'preview') { const by = userById(c.by); return `<div class="t-comment">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Учитель')} <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${markBadge(c)}${c.text ? txt(c.text) : ''}</div></div>`; }
   return '';
 }
 function renderEx(ex, ctx, num) {
@@ -649,7 +649,7 @@ function renderEx(ex, ctx, num) {
     else testSolLoad(st.k, original, ctx);
   }
   const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
-  const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от учеников</span>` : ''}${tools}</div>` : '')
+  const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от студентов</span>` : ''}${tools}</div>` : '')
     : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
   let foot = '';
   const A = st.A;
@@ -670,18 +670,20 @@ function renderEx(ex, ctx, num) {
   } else if (t.auto) {
     if (ctx.mode === 'view') foot = A ? `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Верно' : I('x') + ` ${A.items.filter(Boolean).length} из ${A.items.length}`}</span><span class="xs muted">${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
     else if (!A) foot = `<button class="btn primary sm" data-act="ex-check">${ctx.mode === 'student' ? I('send', 's16') + ' Отправить ответ' : I('check', 's16') + ' Проверить'}</button>`;
-    else foot = `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Всё верно' : `${A.items.filter(Boolean).length} из ${A.items.length} верно`}</span>${ctx.mode === 'student' ? '<span class="xs muted">Отправлено учителю</span>' : ''}`;
+    else foot = `<span class="badge ${A.ok ? 'ok' : 'bad'}">${A.ok ? I('check') + ' Всё верно' : `${A.items.filter(Boolean).length} из ${A.items.length} верно`}</span>${ctx.mode === 'student' ? '<span class="xs muted">Отправлено куратору</span>' : ''}`;
   } else if (t.review) {
     if (ctx.mode === 'view') foot = A?.review ? `<span class="badge indigo">${I('send')} Ответ получен · ${ago(A.at)}</span>` : '<span class="badge">Ещё не выполнено</span>';
-    else if (A?.review && !EDITING[st.k]) foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span><button class="btn sm ghost" data-act="ex-retry">${I('edit', 's16')} Изменить ответ</button>`;
-    else foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить учителю</button><span class="xs muted">Проверяет учитель</span>`;
+    else if (A?.review && !EDITING[st.k]) foot = `<span class="badge indigo">${I('check')} Отправлено куратору</span><button class="btn sm ghost" data-act="ex-retry">${I('edit', 's16')} Изменить ответ</button>`;
+    else foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить куратору</button><span class="xs muted">Проверяет куратор</span>`;
   } else if (t.game && ctx.mode === 'view') foot = A?.done ? `<span class="badge ok">${I('check')} Сыграно ${A.score} из ${A.total}</span>` : '<span class="badge">Ещё не играл</span>';
   const shownCount = ex.type === 'truefalse' ? 0 : (A?.gaps || []).filter(g => g.shown).length || (Array.isArray(A?.shown) ? A.shown.length : 0);
   // Word-drag result in plain words: how many are right and how many answers were shown after 3 mistakes.
-  if ((t.instant && A?.gaps || Array.isArray(A?.shown)) && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено учителю' : ''}</span>`;
+  if ((t.instant && A?.gaps || Array.isArray(A?.shown)) && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено куратору' : ''}</span>`;
   const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
   if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
-  if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
+  if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = A.ai && !ctx.finished
+    ? `<span class="badge indigo">${I('check')} Отправлено куратору</span><span class="xs muted">Ответ ушёл вместе с проверкой ИИ. Исправленный ответ можно проверить ещё раз или отправить кнопкой.</span><button class="btn sm" data-act="ex-send">${I('send', 's16')} Отправить куратору</button>`
+    : `<span class="badge indigo">${I('check')} Отправлено куратору</span>`;
   return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${ex.type === 'essay' || ex.type === 'voice' ? aiBlock(ex, st) : ''}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
 }
 const TEST_SOL = {}, TEST_SOL_ASKED = new Set();
@@ -703,7 +705,8 @@ const cloudSubmitting = new Set();
 async function sendCloudExercise(k, payload) {
   const { ex, ctx } = REG[k];
   const lid = lessonLoc(ex.id)?.lid;
-  if (!lid || cloudSubmitting.has(k) || ctx.finished || S.answers[k]) return;
+  const first = !S.answers[k];
+  if (!lid || cloudSubmitting.has(k) || ctx.finished || (S.answers[k] && !S.answers[k].ai)) return;
   cloudSubmitting.add(k);
   const button = document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ex-foot button`);
   if (button) button.disabled = true;
@@ -714,7 +717,8 @@ async function sendCloudExercise(k, payload) {
     delete DR[k];
     delete EDITING[k];
     refreshEx(k); afterAnswer(ctx);
-    toast('Ответ отправлен учителю', 'ok');
+    if (first && T[ex.type]?.review) aiTold(ctx, ex, lid);
+    toast('Ответ отправлен куратору', 'ok');
   } catch (error) { toast(cloudError(error), 'err'); }
   finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
 }
@@ -793,45 +797,44 @@ async function retryCheck(k) {
   if (!A.partial) afterAnswer(ctx);
 }
 
-/* ---------- Final test: several attempts, the best one counts ----------
-   Settings live on the exercise (final, pass, tries); the teacher may add attempts per student.
-   In the cloud the server counts attempts and grades; locally the same rules run here. */
+/* ---------- Final test: any number of attempts, the best one counts ----------
+   The pass mark lives on the exercise. After an attempt the student sees the score and which questions are right or
+   wrong, never the right answers: the server does not send them. Locally the same rules run here. */
 const RETAKE = {};  // key -> the student started another attempt
 function finalOf(ex, ctx) {
   if (!isFinalTest(ex) || !ctx?.cid || (ctx.mode !== 'student' && ctx.mode !== 'view')) return null;
   const lid = lessonLoc(ex.id)?.lid, f = lid && finalStatus(ctx.cid, lid, ctx.who);
   if (!f || f.ex.id !== ex.id) return null;
-  return { ...f, lid, retake: !f.passed && f.left > 0 };
+  return { ...f, lid, retake: !f.passed };
 }
 function finalFoot(st) {
-  const f = st.final, A = st.A?.final ? st.A : null, att = `${f.tries} ${plural(f.tries, 'попытка', 'попытки', 'попыток')}`;
+  const f = st.final, A = st.A?.final ? st.A : null;
+  const history = A?.attempts?.length > 1 ? `<span class="xs muted">Попытки: <span translate="no">${A.attempts.slice(-10).map(x => `${x.score}/${x.total}`).join(', ')}</span></span>` : '';
   if (st.ctx.mode === 'view') {
-    if (!A) return `<span class="badge">Ещё не выполнено</span><span class="xs muted">Нужно ${f.pass} из ${f.total} · ${att}</span>`;
-    const tries = (A.attempts || []).map(x => `${x.score}/${x.total}`).join(', ');
-    return `<span class="badge ${f.passed ? 'ok' : f.out ? 'bad' : ''}">${f.passed ? I('check') + ' Сдан' : f.out ? I('alert') + ' Попытки закончились' : 'Не сдан'} · лучший ${f.best} из ${f.total}</span><span class="xs muted">Попытки: ${tries || f.used} из ${f.tries} · ${ago(A.at)}</span>`;
+    if (!A) return `<span class="badge">Ещё не выполнено</span><span class="xs muted">Нужно ${f.pass} из ${f.total}</span>`;
+    return `<span class="badge ${f.passed ? 'ok' : 'bad'}">${I(f.passed ? 'check' : 'alert')} ${f.passed ? 'Сдан' : 'Не сдан'}: ${f.best} из ${f.total}</span><span class="xs muted">Попыток: ${f.used}</span>${history}<span class="xs muted">${ago(A.at)}</span>`;
   }
-  if (!A || RETAKE[st.k]) return `<button class="btn primary sm" data-act="ex-check">${I('send', 's16')} Отправить ответ</button><span class="xs muted">Нужно ${f.pass} из ${f.total} · попытка ${f.used + 1} из ${f.tries}</span>`;
-  const last = A.score ?? A.items?.filter(Boolean).length ?? f.best;
-  if (f.passed) return `<span class="badge ok">${I('check')} Тест сдан: ${f.best} из ${f.total}</span><span class="xs muted">Засчитана лучшая попытка</span>`;
-  if (f.out) return `<span class="badge bad">${I('alert')} ${f.best} из ${f.total} — нужно ${f.pass}</span><span class="xs muted">Попытки закончились. Обратитесь к преподавателю</span>`;
-  return `<span class="badge">Результат: ${last} из ${f.total}${f.used > 1 ? ` · лучший ${f.best}` : ''}</span><span class="xs muted">Нужно ${f.pass} · осталось ${f.left} ${plural(f.left, 'попытка', 'попытки', 'попыток')}</span><button class="btn primary sm" data-act="ex-retake">${I('refresh', 's16')} Пройти ещё раз</button>`;
+  if (!A || RETAKE[st.k]) return `<button class="btn primary sm" data-act="ex-check">${I('check', 's16')} Закончить тест</button><span class="xs muted">Чтобы сдать, нужно ${f.pass} из ${f.total}</span>`;
+  const last = A.score ?? f.best;
+  if (f.passed) return `<div class="final-res ok">${I('award', 's24')}<div class="grow"><b>Тест сдан: ${f.best} из ${f.total}</b><span class="small muted">Проходной балл: ${f.pass}</span></div></div>`;
+  return `<div class="final-res bad">${I('alert', 's24')}<div class="grow"><b>Тест не сдан: ${last} из ${f.total}</b><span class="small muted">Чтобы сдать, нужно ${f.pass} из ${f.total}</span>${f.best > last ? `<span class="small muted">Лучший результат: ${f.best}</span>` : ''}${history}</div><button class="btn primary" data-act="ex-retake">${I('refresh', 's16')} Сдать заново</button></div>`;
 }
 // The same attempt the server would record (local mode only).
 function localFinalSubmit(ex, ctx, f, d) {
-  if (f.passed) throw new Error('Итоговый тест уже сдан');
-  if (f.left <= 0) throw new Error('Попытки закончились — обратитесь к преподавателю');
   const prev = S.answers[exKey(ex, ctx)], items = T[ex.type].eval(ex, d), at = Date.now();
-  const score = items.filter(Boolean).length, best = Math.max(f.best, score), tries = f.used + 1, passed = best >= f.pass;
-  const finished = passed || tries >= f.tries;
-  return { final: true, v: JSON.parse(JSON.stringify(d)), at, attempts: [...(prev?.attempts || []), { score, total: items.length, at }],
-    best, total: items.length, score, tries, passed, ok: passed, finished, ...(finished ? { items } : {}) };
+  const score = items.filter(Boolean).length, best = Math.max(f.best, score), passed = best >= f.pass;
+  return { final: true, v: JSON.parse(JSON.stringify(d)), at, attempts: [...(prev?.attempts || []), { score, total: items.length, at }].slice(-50),
+    best, total: items.length, score, tries: f.used + 1, passed, ok: passed, items };
 }
+// Questions with no answer yet: the student is asked once more before the test is finished.
+const finalEmpty = k => { const d = DR[k] || {}; return REG[k].ex.data.qs.filter((q, i) => !d.s?.[i]?.length).length; };
 async function sendFinalTest(k) {
   const { ex, ctx } = REG[k];
   if (!LL_CLOUD) S = loadStore() || S;
   const f = finalOf(ex, ctx);
   if (!f || cloudSubmitting.has(k)) return;
-  if (!f.retake) { refreshEx(k); return; }
+  // Already sent (the time ran out while the question was on the screen, or a second tab sent it).
+  if (!f.retake || f.used && !RETAKE[k]) { refreshEx(k); return; }
   cloudSubmitting.add(k);
   const button = document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ex-foot button`);
   if (button) button.disabled = true;
@@ -839,19 +842,18 @@ async function sendFinalTest(k) {
     const payload = DR[k] || {};
     const result = LL_CLOUD ? await Cloud.finalSubmit(ctx.cid, f.lid, ex.id, payload) : localFinalSubmit(ex, ctx, f, payload);
     if (me()?.id !== ctx.who) return;
-    const { pass, allowed, ...stored } = result;
+    const { pass, ...stored } = result;
     setA(k, ctx, stored);
     delete DR[k]; delete RETAKE[k];
-    const now = finalOf(ex, ctx);
-    if (!LL_CLOUD && now && (now.passed || now.out)) {
+    if (stored.passed) {
       const c = cls_(ctx.cid), title = lessonOf(f.lid)?.title || '';
-      notify(c?.teacherId, now.passed ? `${me().name} сдал(а) итоговый тест «${title}»: ${now.best} из ${now.total}` : `${me().name}: попытки итогового теста «${title}» закончились (${now.best} из ${now.total})`, `#/t/view/${ctx.cid}/${f.lid}`);
-      save();
+      notify(LL_CLOUD ? 'staff' : c?.teacherId, `${me().name} сдал(а) итоговый тест «${title}»: ${stored.best} из ${stored.total}`, `#/t/view/${ctx.cid}/${f.lid}`);
+      if (!LL_CLOUD) save();
     }
     refreshEx(k); afterAnswer(ctx);
     const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
-    if (el) { el.classList.add(stored.passed ? 'flash-ok' : 'flash-bad'); setTimeout(() => el.classList.remove('flash-ok', 'flash-bad'), 900); }
-    toast(stored.passed ? `Тест сдан: ${stored.best} из ${stored.total}` : now?.out ? 'Попытки закончились — обратитесь к преподавателю' : `${stored.score} из ${stored.total}. Можно пройти ещё раз`, stored.passed ? 'ok' : '');
+    if (el) { el.classList.add(stored.passed ? 'flash-ok' : 'flash-bad'); setTimeout(() => el.classList.remove('flash-ok', 'flash-bad'), 900); el.querySelector('.final-res')?.scrollIntoView({ block: 'center' }); }
+    toast(stored.passed ? `Тест сдан: ${stored.best} из ${stored.total}` : `Тест не сдан: ${stored.score} из ${stored.total}`, stored.passed ? 'ok' : '');
     if (!LL_CLOUD && stored.passed) render();
   } catch (error) { toast(LL_CLOUD ? cloudError(error) : error.message, 'err'); }
   finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
@@ -1311,6 +1313,10 @@ const EXACT = {
     const k = kOf(el);
     const entry = REG[k];
     if (entry && (!getA(k, entry.ctx) || RETAKE[k]) && !hasAnswer(entry.ex, DR[k])) { toast('Сначала ответьте хотя бы на один вопрос'); return; }
+    if (entry?.ctx.mode === 'student' && finalOf(entry.ex, entry.ctx)) {
+      const n = finalEmpty(k);
+      if (n) { confirmBox('Закончить тест?', `Без ответа: ${n}. Эти вопросы засчитаются как неверные.`, 'Закончить тест', () => checkEx(k), false); return; }
+    }
     if (REG[k]?.ctx.mode === 'student' && navigator.locks) {
       navigator.locks.request('levelline:auto-submission', () => checkEx(k));
     } else checkEx(k);
@@ -1327,28 +1333,28 @@ const EXACT = {
     const k = kOf(el); const { ex, ctx } = REG[k]; const d = DR[k] || {};
     if (REC.k === k) { toast('Сначала остановите запись'); return; }
     // The voice is still on its way: send it first, then the answer.
-    if (LL_CLOUD && recWaiting(k)) { recSend(k).then(sent => { if (sent && REG[k]?.ctx.mode === 'student' && !S.answers[k]) sendCloudExercise(k, DR[k]); }); return; }
+    if (LL_CLOUD && recWaiting(k)) { recSend(k).then(sent => { if (sent && REG[k]?.ctx.mode === 'student' && (!S.answers[k] || S.answers[k].ai)) sendCloudExercise(k, DR[k]); }); return; }
     if (!T[ex.type].filled(d)) { toast('Сначала выполните задание'); return; }
     if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, d);
     setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), review: true, at: Date.now() }); delete EDITING[k];
     if (ctx.mode === 'student') { const c = cls_(ctx.cid); notify(c?.teacherId, `${me().name} ответил(а) на «${ex.title || T[ex.type].label}»`, '#/t/home?tab=answers'); save(); }
-    refreshEx(k); afterAnswer(ctx); toast('Ответ отправлен учителю', 'ok');
+    refreshEx(k); afterAnswer(ctx); toast('Ответ отправлен куратору', 'ok');
   },
   'cm-save': async el => {
     const k = kOf(el); const box = el.closest('.ex'); const text = box.querySelector('[data-cm-input]').value.trim();
-    if (!text) { toast('Напишите комментарий'); return; }
+    const mark = Number(box.querySelector('[data-act="cm-mark"].on')?.dataset.n) || null;
+    if (!text && !mark) { toast('Поставьте оценку или напишите отзыв'); return; }
+    const told = () => { const { ex } = REG[k], loc = lessonLoc(ex.id), [sid, cid] = k.split('|'); notify(sid, `${mark ? `Оценка ${mark} из 5` : 'Новый отзыв'}: «${ex.title || T[ex.type].label}»`, loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home'); };
     if (LL_CLOUD) {
       const [sid, cid, eid] = k.split('|');
       el.disabled = true;
-      try { S.comments[k] = await Cloud.comment(cid, eid, sid, text); render(); toast('Комментарий отправлен ученику', 'ok'); }
+      try { S.comments[k] = await Cloud.comment(cid, eid, sid, text, mark); told(); render(); toast('Отзыв отправлен студенту', 'ok'); }
       catch (error) { toast(cloudError(error), 'err'); }
       finally { el.disabled = false; }
       return;
     }
-    const { ex, ctx } = REG[k]; S.comments[k] = { text, at: Date.now(), by: me().id };
-    const [sid, cid] = k.split('|'); const c = cls_(cid); const loc = c ? lessonLoc(ex.id) : null;
-    notify(sid, `Учитель прокомментировал «${ex.title || T[ex.type].label}»`, loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home');
-    save(); render(); toast('Комментарий отправлен ученику', 'ok');
+    S.comments[k] = { text, at: Date.now(), by: me().id, ...(mark ? { mark } : {}) }; told();
+    save(); render(); toast('Отзыв отправлен студенту', 'ok');
   },
   'cm-del': async el => {
     const k = kOf(el);

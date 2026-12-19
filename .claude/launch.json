@@ -16,6 +16,23 @@
         "tools/dev/serve.mjs"
       ],
       "port": 8791
+    },
+    {
+      "name": "test-copy",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/test-db/server.mjs"
+      ],
+      "port": 8793
+    },
+    {
+      "name": "test-copy-2",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/test-db/server.mjs"
+      ],
+      "env": { "PORT": "8794" },
+      "port": 8794
     }
   ]
 }

@@ -95,7 +95,7 @@ function vocabSearch(text, limit = 5) {
 /* ---------- pieces ---------- */
 /* Short everyday words are translated here, not in the phrase dictionaries: there they would also change
    the same words inside lessons (a word list with «today — сегодня»). */
-const VT = { kk: { fresh: 'жаңа', n: 'қайталау', ok: 'дұрыс', today: 'бүгін' }, ru: { fresh: 'новое', n: 'повторений', ok: 'верно', today: 'сегодня' }, en: { fresh: 'new', n: 'reviews', ok: 'correct', today: 'today' } }[LANG];
+const VT = { kk: { fresh: 'жаңа', n: 'қайталау', ok: 'дұрыс', today: 'бүгін', done: 'жатталды' }, ru: { fresh: 'новое', n: 'повторений', ok: 'верно', today: 'сегодня', done: 'выучено' }, en: { fresh: 'new', n: 'reviews', ok: 'correct', today: 'today', done: 'learned' } }[LANG];
 const lvBadge = l => `<span class="lv lv-${l}" translate="no">${l}</span>`;
 const ownedSet = () => new Set(myWords().map(w => norm(w.term)));
 const addBtn = (b, owned) => owned.has(norm(b.en)) ? `<span class="owned" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>`
@@ -164,7 +164,7 @@ const pillList = (title, list, self) => list.length ? `<div class="ct">${title}<
 const exampleHtml = ([en, kz, ru]) => `<div class="ct">Пример</div><div class="ex-en"><p lang="en">${esc(en)}</p><button type="button" class="btn icon sm ghost" data-act="say" data-t="${esc(en)}" aria-label="Прослушать пример" title="Прослушать">${I('vol')}</button></div><p class="ex-kz" translate="no" lang="kk">${esc(kz)}</p>${ru ? `<p class="ex-ru" translate="no" lang="ru">${esc(ru)}</p>` : ''}`;
 const exampleLost = '<div class="vb-note"><span>Пример не загрузился.</span><button type="button" class="btn sm" data-act="v-retry">Попробовать снова</button></div>';
 const trLine = (code, text, cls) => text ? `<div class="tl ${cls}"><span translate="no">${code}</span><div translate="no">${esc(text)}</div></div>` : '';
-const progressHtml = w => `<div class="pr"><div><b>${w.n || 0}</b><span translate="no">${VT.n}</span></div><div><b>${w.n ? Math.round((w.ok || 0) / w.n * 100) : 0}%</b><span translate="no">${VT.ok}</span></div><div><b translate="no">${w.due <= today() ? VT.today : w.due.split('-').slice(1).reverse().join('.')}</b><span>следующее повторение</span></div></div>`;
+const progressHtml = w => `<div class="pr"><div><b>${w.n || 0}</b><span translate="no">${VT.n}</span></div><div><b>${w.n ? Math.round((w.ok || 0) / w.n * 100) : 0}%</b><span translate="no">${VT.ok}</span></div><div><b translate="no">${wordFix(w).s >= LEARNED ? VT.done : w.due <= today() ? VT.today : w.due.split('-').slice(1).reverse().join('.')}</b><span>следующее повторение</span></div></div>`;
 function detailsHtml(b) {
   const d = vbDetails(b.id);
   if (!d) return { ex: `<div class="card"><div class="ct">Пример</div><div id="vb-wait">${vbWait()}</div></div>`, more: '' };
@@ -204,7 +204,7 @@ function viewWord(key) {
   const lines = b ? own + trLine('KZ', b.kz, 'kz1') + trLine('RU', b.ru, 'ru1') : trLine(isKk(main) ? 'KZ' : 'RU', main || '—', 'kz1');
   return `<div class="wh"><a class="btn icon ghost" href="#/s/words" aria-label="Назад" title="Назад">${I('left', 's24')}</a><h1 lang="en">${esc(term)}</h1><button type="button" class="btn icon soft" data-act="say" data-t="${esc(term)}" aria-label="Прослушать" title="Прослушать">${I('vol', 's20')}</button><span class="grow"></span>
     ${mine ? `<button type="button" class="btn icon ghost" data-act="w-edit" data-id="${mine.id}" aria-label="Изменить" title="Изменить">${I('edit')}</button><span class="owned big" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>` : `<button type="button" class="btn primary" data-act="v-add" data-id="${b.id}">${I('plus', 's16')} Добавить</button>`}</div>
-  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && !mine.lvl && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}</div>${d.ex}</div>
+  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && !wordFix(mine).s && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}</div>${d.ex}</div>
   <div>${d.more}${mine ? `<div class="card"><div class="ct">Прогресс</div>${progressHtml(mine)}</div>` : ''}</div></div>`;
 }
 function wordAfter(key) {

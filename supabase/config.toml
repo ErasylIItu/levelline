@@ -4,3 +4,11 @@ project_id = "izquloyftswhpxkkdvoa"
 [functions.ai-essay]
 # The function checks the student's login itself, through the database (prototype_ai_begin).
 verify_jwt = false
+
+[functions.delete-account]
+# The function checks the login and the password itself.
+verify_jwt = false
+
+[functions.letters]
+# Takes nothing from the caller: it only sends what already waits in the database.
+verify_jwt = false

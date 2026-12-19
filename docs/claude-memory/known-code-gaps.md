@@ -14,3 +14,6 @@ Found by reading the code on 2026-12-15 (r54); nothing was changed, the live dat
 
 **Why:** these are not visible from HANDOVER.md.
 **How to apply:** check whether each is still true before quoting; fix only after the user's yes. Related: [[capacity-and-plans]], [[site-lock]], [[edvibe-source-lessons]].
+
+2026-12-19: the base-schema gap is closed: supabase/schema/live-2026-12-19.sql (structure read from the live database, compared, identical). See [[test-copy]].
+The bell gap is fixed in stage 1 (table `notices`), on the test copy only, see [[roles-and-final-test-plan]].

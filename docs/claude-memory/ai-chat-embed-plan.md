@@ -7,7 +7,7 @@ metadata:
 
 The client already has a working AI conversation service for English (own development: Vue 3, NestJS, PostgreSQL, Redis, MinIO, Docker Compose, Caddy; has speech in and out). It stays on their server; we embed it.
 
-Agreed direction: a menu section «Говорить с ИИ», iframe + one sign-in: our Supabase Edge Function signs a short JWT, passed by postMessage with exact origins; their backend checks it and creates the student. The owner decided: the ADMIN gives access to this chat.
+Agreed direction: a menu section «Чат с ИИ», iframe + one sign-in: our Supabase Edge Function signs a short JWT, passed by postMessage with exact origins; their backend checks it and creates the student. The owner decided: the ADMIN gives access to this chat.
 Waiting for: link to their service, developer contact, permission in frame-ancestors, no dependence on third-party cookies (iPhone).
 Not in «Ближайшие изменения», so by the document it is paid separately.
 
@@ -22,3 +22,5 @@ Details proposed by me:
 - First step without waiting for them: our part on the computer with a stub page instead of their AI.
 - Their developer writes Kazakh and is experienced; the owner is a beginner and wants ready messages in Kazakh with a Russian translation. Whether the developer agreed to do the endpoint is not known yet.
 - Who pays for their server and AI, and how many students can talk at once, is still to be asked.
+
+2026-12-19: the owner named the section «Чат с ИИ» (not «Говорить с ИИ»).

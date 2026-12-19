@@ -55,7 +55,7 @@ function tab(cloudFile = `${root}/prototype-r21/cloud.js`) {
     navigator: { onLine: true }, location: { pathname: '/', origin: 'http://x', hash: '', search: '', href: 'http://x/' }, document: any(), localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, LEVEL_LINE_USE_SUPABASE: true, IntersectionObserver: any(), ResizeObserver: any(), MutationObserver: any(), Image: any(), Audio: any(), indexedDB: any(), requestAnimationFrame: () => 0, __client: client };
   g.window = g.globalThis = g; vm.createContext(g);
-  for (const f of ['i18n', 'i18n-kk', 'i18n-en', 'core', 'rich', 'recordings', 'exercises', 'extras', 'words', 'vocab', 'verbs', 'games2', 'teacher', 'reorder', 'student']) vm.runInContext(fs.readFileSync(`${root}/prototype-r21/${f}.js`, 'utf8'), g, { filename: f });
+  for (const f of ['i18n', 'i18n-kk', 'i18n-en', 'core', 'rich', 'recordings', 'exercises', 'extras', 'words', 'vocab', 'verbs', 'games2', 'teacher', 'reorder', 'student', 'roles']) vm.runInContext(fs.readFileSync(`${root}/prototype-r21/${f}.js`, 'utf8'), g, { filename: f });
   vm.runInContext(fs.readFileSync(cloudFile, 'utf8') + `
     loadSupabase = async () => ({ createClient: () => __client }); toast = () => {}; showConflict = () => {};
     globalThis.start = async () => { Cloud = await openCloud(); await Cloud.refresh(); };

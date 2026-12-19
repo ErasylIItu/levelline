@@ -88,7 +88,7 @@ function cloudExercise(original) {
   const key = T[ex.type]?.auto ? { kind: 'auto', rules } : reviewField ? { kind: 'review', field: reviewField }
     : T[ex.type]?.game ? { kind: 'game' } : null;
   // The final test of the lesson: the server allows retakes and gates the next lesson on its score.
-  if (key && isFinalTest(original)) Object.assign(key, { final: true, pass: finalPass(original), tries: finalTries(original) });
+  if (key && isFinalTest(original)) Object.assign(key, { final: true, pass: finalPass(original) });
   return { ex, key };
 }
 
@@ -110,9 +110,9 @@ function cloudLesson(id, lesson) {
 }
 
 /* The teacher's work as text, lesson by lesson: comparing two of these shows what has to be sent. */
-const CLOUD_LISTS = ['classes', 'materials', 'events'];
+const CLOUD_LISTS = ['classes', 'materials', 'events', 'course'];
 function cloudSnapshot(state) {
-  const text = { classes: state.classes.map(({ students, ...group }) => group), materials: state.materials, events: state.events };
+  const text = { classes: state.classes.map(({ students, curator, ...group }) => group), materials: state.materials, events: state.events, course: state.course };
   return { lessons: Object.fromEntries(Object.entries(state.lessons).map(([id, lesson]) => [id, JSON.stringify(lesson)])),
     ...Object.fromEntries(CLOUD_LISTS.map(name => [name, JSON.stringify(text[name] ?? [])])) };
 }
@@ -135,7 +135,7 @@ function cloudPatch(snapshot, ids) {
 }
 
 function cloudBlank() {
-  return { users: [], classes: [], materials: [], lessons: {}, answers: {}, comments: {}, events: [],
+  return { users: [], classes: [], materials: [], lessons: {}, answers: {}, comments: {}, events: [], course: [], notices: [], requests: [], admins: [], curators: [],
     lessonCompletions: {}, ...Object.fromEntries(PERSONAL_KEYS.map(key => [key, {}])) };
 }
 
@@ -172,7 +172,12 @@ function cloudError(error) {
     request_timeout: 'Сервер отвечает слишком долго. Попробуйте ещё раз.',
     conflict: 'Данные изменились. Обновите страницу.',
     unexpected_failure: 'Не удалось отправить письмо. Попробуйте через минуту.',
-    P0002: 'Ученик должен сначала зарегистрироваться и подтвердить почту.',
+    LL002: 'Эта почта принадлежит админу.',
+    LL003: 'Эта почта принадлежит студенту. Сначала уберите его из группы.',
+    LL004: 'Вы единственный админ. Сначала примите другого админа на странице «Команда», чтобы уроки не пропали.',
+    wrong_password: 'Неверный пароль.',
+    not_ready: 'Эта функция пока не подключена. Попробуйте позже.',
+    P0002: 'Студент должен сначала зарегистрироваться и подтвердить почту.',
     '42501': 'Нет доступа к этому действию. Попробуйте выйти и войти снова.',
     '40001': 'Эти данные уже изменили на другом устройстве или в другой вкладке. Нажмите «Обновить», чтобы загрузить свежую версию.',
     '23514': 'Проверьте состояние урока и пропущенные задания.',
@@ -259,7 +264,7 @@ async function openCloud() {
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
-  const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_name', 'prototype_comment']);
+  const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_name', 'prototype_comment', 'prototype_set_curator']);
   // Answers of cold lessons the teacher has opened ("cid|lid" -> { answers, comments }), kept across refreshes.
   const coldLoaded = new Map(), coldLoading = new Map();
   function mergeCold(state, key, data) {
@@ -286,6 +291,8 @@ async function openCloud() {
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
   let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSaves = [];
   const mediaCache = new Map();
+  let lettersAsked = null;
+  const letters = () => client.functions.invoke('letters', { body: {} }).catch(() => {});   // letters wait in the database, this only wakes the sender
 
   function personal(state, id) {
     const user = state.users.find(row => row.id === id);
@@ -362,6 +369,8 @@ async function openCloud() {
       if (actor && (queued || conflict || unsavedWork)) return;  // never replace work that is not saved yet
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
+      // A new admin has asked for access: the server function sends the letter about it.
+      if (state.pending === 'wait' && lettersAsked !== state.actor) { lettersAsked = state.actor; letters(); }
       seenMark = mark; lastFull = Date.now();
     })();
     refreshInFlight = pending;
@@ -566,7 +575,7 @@ async function openCloud() {
         const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
         if (error && (error.code !== 'otp_expired' || !await matchesSession())) throw error;
       }
-      if (role === 'teacher' || role === 'student') value(await client.auth.updateUser({ data: { requested_role: role } }));
+      if (['teacher', 'curator', 'student'].includes(role)) value(await client.auth.updateUser({ data: { requested_role: role } }));
       await refresh();
     },
     async resendSignup(email) {
@@ -594,6 +603,31 @@ async function openCloud() {
         .then(data => { coldLoaded.set(key, data); mergeCold(S, key, data); })
         .finally(() => coldLoading.delete(key)));
       return coldLoading.get(key);
+    },
+    settled: () => saving.catch(() => {}),
+    async setCurator(cid, email) {
+      await persist();
+      const how = await rpc('prototype_set_curator', { p_class: cid, p_email: email });
+      if (email) letters();
+      await refresh();
+      return how;
+    },
+    async curatorAdd(email) { const how = await rpc('prototype_curator_add', { p_email: email }); letters(); await refresh(); return how; },
+    async curatorRemove(email) { await persist(); await rpc('prototype_curator_remove', { p_email: email }); await refresh(); },
+    async moveStudent(from, to, student) { await persist(); await rpc('prototype_move_student', { p_from: from, p_to: to, p_student: student }); await refresh(); },
+    async adminAnswer(user, yes) { await rpc('prototype_admin_answer', { p_user: user, p_yes: yes }); if (yes) letters(); await refresh(); },
+    async adminFirst(user) { await persist(); await rpc('prototype_admin_first', { p_user: user }); await refresh(); },
+    async adminRemove(user) { await rpc('prototype_admin_remove', { p_user: user }); await refresh(); },
+    async notify(cid, users, text, link) { return rpc('prototype_notify', { p_class: cid, p_users: users, p_text: text, p_link: link }); },
+    // The server function checks the password, deletes the files and then the account itself.
+    async deleteAccount(password) {
+      await saving.catch(() => {});
+      const { error } = await client.functions.invoke('delete-account', { body: { password } });
+      if (error) {
+        let why = {}; try { why = await error.context.json(); } catch {}
+        throw Object.assign(new Error(why.message || error.message), { code: why.code || (error.context?.status === 404 ? 'not_ready' : undefined), status: error.context?.status });
+      }
+      await dropSession(); sessionEnded = false;
     },
     async profile(name) { await rpc('prototype_name', { p_name: name }); },
     async rating(cid) { return rpc('prototype_class_rating', { p_class: cid }); },
@@ -634,10 +668,15 @@ async function openCloud() {
       let why = {}; try { why = await error.context.json(); } catch {}
       throw Object.assign(new Error(why.message || error.message), { code: why.code, status: error.context?.status });
     },
+    // Reviews of lessons (stage 3): the student's own, and the list for the admins and the curator of a group.
+    async reviewSave(cid, lid, stars, body) { return rpc('prototype_review_save', { p_class: cid, p_lesson: lid, p_stars: stars, p_text: body }); },
+    async reviewMine(cid) { return rpc('prototype_review_mine', { p_class: cid }); },
+    async reviews(cid) { return rpc('prototype_reviews', { p_class: cid }); },
+    async reviewSummary() { return rpc('prototype_review_summary', {}); },
     async aiLook(id) { return rpc('prototype_ai_look', { p_id: id }); },
     async aiChecks(cid, lid, student) { return rpc('prototype_ai_checks', { p_class: cid, p_lesson: lid, p_student: student }); },
     async aiMark(id, index, off) { return rpc('prototype_ai_mark', { p_id: id, p_index: index, p_off: off }); },
     async aiAllowed() { return rpc('prototype_ai_allowed', {}); },
-    async comment(cid, ex, student, body) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body }); },
+    async comment(cid, ex, student, body, mark = null) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body, ...(mark ? { p_mark: mark } : {}) }); },
   };
 }

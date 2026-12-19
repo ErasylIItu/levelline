@@ -21,23 +21,43 @@ const GAMES = [
   { id: 'search', title: 'Поиск слов', desc: 'Найдите спрятанные слова в сетке букв.', cat: 'Слова', dur: '4–6 мин' },
 ];
 const GAME_CATS = ['Все игры', 'Слова', 'Запоминание', 'Грамматика', 'Аркады'];
-const SRS = [0, 1, 2, 4, 7, 14, 30];
+/* Word repetition (stage 4, 2026-12-19). A word has a step w.s:
+   0-2 = on how many days the student said «Знаю» (one day counts once); 3-6 = repeats after 7, 14, 30 and 60 days; 7 = learned.
+   «Не знаю» puts a word of steps 0-2 back to 0: it comes again at the end of the session and tomorrow. A word of step 3-6 that is
+   forgotten keeps its step but needs two right answers on two days (w.fix), then waits half of its last gap (w.back).
+   Four «Не знаю» put a word into «Трудные слова» (w.hard); three «Знаю» in a row take it out.
+   Only a word whose day has come counts (games too), and at most 20 words a day; the rest wait for tomorrow.
+   A missed day resets nothing. Old words (w.lvl of the old ladder 0,1,2,4,7,14,30 days) keep their next date and get the nearest step. */
+const GAP = [1, 1, 7, 14, 30, 60];   // days to wait after a right answer on step 0..5; a right answer on step 6 means learned
+const LEARNED = 7, DAY_MAX = 20, HARD_AT = 4;
+const OLD_STEP = [0, 1, 2, 3, 3, 4, 5];
+function wordFix(w) { if (w.s == null) w.s = OLD_STEP[Math.max(0, Math.min(6, w.lvl | 0))]; return w; }
+function wordReset(w) { w.s = 0; w.due = today(); delete w.fix; delete w.back; }
+const isDue = w => !!w.due && w.due <= today() && wordFix(w).s < LEARNED;
+// The words that counted today; a new day starts a new list.
+function dayWords(userId) { const p = (S.prefs[userId] ||= {}); if (p.wday?.d !== today()) p.wday = { d: today(), ids: [] }; return p.wday.ids; }
 
 /* ---------- game pictures: paper collages, one per game, media/ui/games/<id>.webp; three of them carry a translation and have a Russian copy ---------- */
 const GAME_RU = ['choose', 'match', 'flip'];
 const gameArt = id => { const g = GAMES.some(x => x.id === id) ? id : 'quiz'; return `<img src="media/ui/games/${g}${LANG === 'ru' && GAME_RU.includes(g) ? '-ru' : ''}.webp" alt="" loading="lazy">`; };
 
 /* ---------- dictionary data ---------- */
-const myWords = (u = me()) => (S.words[u.id] ||= []);
+const myWords = (u = me()) => { const list = (S.words[u.id] ||= []); list.forEach(wordFix); return list; };
 function addWord(userId, term, tr, lessonId = null, pic = '') {
   term = String(term || '').trim(); if (!term) return null;
   const list = (S.words[userId] ||= []);
   const ex = list.find(w => norm(w.term) === norm(term));
   if (ex) { toast('Это слово уже в словаре'); return ex; }
-  const w = { id: uid('w'), term, tr: (tr || baseOf(term)?.kz || autoTranslate(term)).trim(), pic, lvl: 0, due: today(), added: Date.now(), lesson: lessonId, lang: 'EN' };
+  const w = { id: uid('w'), term, tr: (tr || baseOf(term)?.kz || autoTranslate(term)).trim(), pic, s: 0, due: today(), added: Date.now(), lesson: lessonId, lang: 'EN' };
   list.unshift(w); save(); toast('Слово добавлено в словарь', 'ok'); return w;
 }
-const dueWords = (u = me()) => myWords(u).filter(w => w.due <= today());
+// Today's words in order: repeats that waited longest first, then new words; never more than what is left of today's 20.
+function dueWords(u = me()) {
+  const done = dayWords(u.id), left = Math.max(0, DAY_MAX - done.length);
+  return myWords(u).filter(w => isDue(w) && !done.includes(w.id))
+    .sort((a, b) => (!a.n - !b.n) || a.due.localeCompare(b.due) || (a.added || 0) - (b.added || 0)).slice(0, left);
+}
+const hardWords = (u = me()) => myWords(u).filter(w => w.hard);
 function streak(userId) {
   const a = S.activity[userId] || {}; let n = 0; let d = new Date();
   if (!a[ymd(d)]) d = addDays(d, -1);
@@ -46,25 +66,39 @@ function streak(userId) {
 }
 function markWord(userId, wordId, good) {
   const w = (S.words[userId] || []).find(x => x.id === wordId); if (!w) return;
-  // A right answer raises the level only when the word is due: three games in one evening are still one repetition.
-  if (!good) { w.lvl = 0; w.due = today(); }
-  else if (w.due <= today()) { w.lvl = Math.min(w.lvl + 1, SRS.length - 1); w.due = ymd(addDays(new Date(), SRS[w.lvl])); }
-  w.n = (w.n || 0) + 1; if (good) w.ok = (w.ok || 0) + 1;
+  wordFix(w); w.n = (w.n || 0) + 1; if (good) w.ok = (w.ok || 0) + 1;
+  // Only a word whose day has come counts, at most 20 a day: three games in one evening are still one repetition.
+  const done = dayWords(userId);
+  if (!isDue(w) || (!done.includes(w.id) && done.length >= DAY_MAX)) return;
+  if (!done.includes(w.id)) done.push(w.id);
+  const tomorrow = ymd(addDays(new Date(), 1));
+  if (!good) {
+    w.bad = (w.bad || 0) + 1; w.run = 0; if (w.bad >= HARD_AT) w.hard = 1;
+    if (w.s >= 3) { if (!w.fix) w.back = Math.max(1, Math.round(GAP[w.s - 1] / 2)); w.fix = 2; } else w.s = 0;
+    w.due = tomorrow; return;
+  }
+  w.run = (w.run || 0) + 1;
+  if (w.hard && w.run >= 3) { w.hard = 0; w.bad = 0; }
+  if (w.fix) { w.fix--; if (w.fix) w.due = tomorrow; else { w.due = ymd(addDays(new Date(), w.back || 1)); delete w.fix; delete w.back; } return; }
+  if (w.s >= LEARNED - 1) { w.s = LEARNED; w.due = ''; return; }
+  w.due = ymd(addDays(new Date(), GAP[w.s])); w.s++;
 }
 const wordTile = (term, pic = '', size = '') => pic ? `<div class="wpic ${size}"><img src="${esc(pic)}" alt=""></div>` : `<div class="wpic ${size}" style="background:${softFor(term)};color:${colorFor(term)}" aria-hidden="true">${esc((term || '?').trim()[0]?.toUpperCase() || '?')}</div>`;
-const levelDots = l => `<span class="row gap-s" title="Уровень запоминания: ${l} из 5" aria-label="Уровень ${l} из 5" style="gap:3px">${[1, 2, 3, 4, 5].map(i => `<i style="width:6px;height:6px;border-radius:50%;background:${i <= l ? 'var(--brand)' : 'var(--line-2)'}"></i>`).join('')}</span>`;
+// Seven steps to «learned» shown as five dots; a learned word and a hard one get a label instead or beside.
+const levelDots = w => { const l = Math.round(Math.min(wordFix(w).s, LEARNED) / LEARNED * 5);
+  return `${w.hard ? '<span class="badge warn">Трудное</span>' : ''}${w.s >= LEARNED ? `<span class="badge ok">${I('check')} Выучено</span>` : `<span class="row gap-s" title="Уровень запоминания: ${l} из 5" aria-label="Уровень ${l} из 5" style="gap:3px">${[1, 2, 3, 4, 5].map(i => `<i style="width:6px;height:6px;border-radius:50%;background:${i <= l ? 'var(--brand)' : 'var(--line-2)'}"></i>`).join('')}</span>`}`; };
 
 /* ---------- Мои слова page ---------- */
 const WUI = { tab: 'all', q: '', select: false, sel: new Set(), add: '', ownForm: false, cq: '', show: 30, y: 0, open: '' };
 const wordHit = (w, q) => vfold(`${w.term} ${w.tr} ${wTr(w)}`).includes(vfold(q));
 function viewWords() {
   const u = me(), W = myWords(u), due = dueWords(u).length, ws = weekStart(), act = S.activity[u.id] || {};
-  const list = W.filter(w => !WUI.q || wordHit(w, WUI.q));
+  const hard = W.filter(w => w.hard), list = (WUI.tab === 'hard' ? hard : W).filter(w => !WUI.q || wordHit(w, WUI.q));
   const byLesson = {}; list.forEach(w => { (byLesson[w.lesson || '_'] ||= []).push(w); });
   const row = w => { const b = baseOf(w.term); return wordItem('m:' + w.id, 'list-row',
     `${WUI.select ? `<input type="checkbox" class="check" data-act="w-sel" data-id="${w.id}" ${WUI.sel.has(w.id) ? 'checked' : ''} aria-label="Выбрать ${esc(w.term)}">` : ''}${wordTile(w.term, w.pic)}`,
-    `<span class="wr-en"><b lang="en">${esc(w.term)}</b>${b ? lvBadge(b.level) : ''}</span><span class="kz" translate="no">${esc(wTr(w) || '—')}</span>`, levelDots(w.lvl) + sayBtn(w.term)); };
-  return `<div class="vb-page" id="vb-page">${pageHead('Мои слова', `${W.length} ${plural(W.length, 'слово', 'слова', 'слов')} в словаре`, '', 'Словарь ученика')}
+    `<span class="wr-en"><b lang="en">${esc(w.term)}</b>${b ? lvBadge(b.level) : ''}</span><span class="kz" translate="no">${esc(wTr(w) || '—')}</span>`, levelDots(w) + sayBtn(w.term)); };
+  return `<div class="vb-page" id="vb-page">${pageHead('Мои слова', `${W.length} ${plural(W.length, 'слово', 'слова', 'слов')} в словаре`, '', 'Словарь студента')}
   <div class="grid g3 st3">
     <div class="stat is-due"><div class="ibox accent">${I('target')}</div><div><div class="k">На сегодня</div><div class="v">${due}</div></div></div>
     <div class="stat is-all"><div class="ibox">${I('layers')}</div><div><div class="k">В словаре</div><div class="v">${W.length}</div></div></div>
@@ -76,11 +110,12 @@ function viewWords() {
     <button class="learn-banner mt" data-act="trainer" ${W.length ? '' : 'disabled'}><div class="ibox lg" style="background:var(--surface)">${I('bookOpen', 's24')}</div><div class="grow"><div class="b">Учить слова</div><div class="small muted">${W.length ? 'Смотрите на перевод и вспоминайте английское слово' : 'Добавьте слова, чтобы тренироваться'}</div></div>${W.length ? `<span class="badge brand">${due} ${plural(due, 'слово готово', 'слова готовы', 'слов готовы')}</span>${I('right')}` : ''}</button>
   </div>
   <div class="card">
-    <div class="tabs" role="tablist">${[['all', 'Мои слова'], ['base', 'База слов'], ['lessons', 'По урокам'], ['verbs', IVT.tab]].map(([k, t]) => `<button class="tab ${WUI.tab === k ? 'on' : ''}" data-act="w-tab" data-t="${k}" role="tab" aria-selected="${WUI.tab === k}">${t}${k === 'base' && VB.words ? ` <span class="badge brand">${VB.words.length}</span>` : ''}</button>`).join('')}</div>
-    ${WUI.tab === 'base' ? viewCatalogue() : WUI.tab === 'verbs' ? viewVerbs() : `    <div class="row mb"><div class="search grow">${I('search')}<input class="input" id="w-q" placeholder="Поиск по словам" value="${esc(WUI.q)}" aria-label="Поиск по словам"></div><span class="small b muted nowrap">${list.length} из ${W.length}</span><button class="btn ${WUI.select ? 'soft' : ''}" data-act="w-select">${I('listChecks', 's16')} ${WUI.select ? 'Готово' : 'Выбрать'}</button></div>
+    <div class="tabs" role="tablist">${[['all', 'Мои слова'], ['hard', 'Трудные слова'], ['base', 'База слов'], ['lessons', 'По урокам'], ['verbs', IVT.tab]].map(([k, t]) => `<button class="tab ${WUI.tab === k ? 'on' : ''}" data-act="w-tab" data-t="${k}" role="tab" aria-selected="${WUI.tab === k}">${t}${k === 'base' && VB.words ? ` <span class="badge brand">${VB.words.length}</span>` : ''}${k === 'hard' && hard.length ? ` <span class="badge warn">${hard.length}</span>` : ''}</button>`).join('')}</div>
+    ${WUI.tab === 'base' ? viewCatalogue() : WUI.tab === 'verbs' ? viewVerbs() : `    <div class="row mb"><div class="search grow">${I('search')}<input class="input" id="w-q" placeholder="Поиск по словам" value="${esc(WUI.q)}" aria-label="Поиск по словам"></div><span class="small b muted nowrap">${list.length} из ${WUI.tab === 'hard' ? hard.length : W.length}</span><button class="btn ${WUI.select ? 'soft' : ''}" data-act="w-select">${I('listChecks', 's16')} ${WUI.select ? 'Готово' : 'Выбрать'}</button></div>
     ${WUI.select ? `<div class="panel soft row mb"><b>Выбрано: ${WUI.sel.size}</b><button class="btn sm ghost" data-act="w-selall">Выбрать все найденные</button><span class="grow"></span><button class="btn sm danger" data-act="w-bulkdel" ${WUI.sel.size ? '' : 'disabled'}>${I('trash', 's16')} Удалить</button></div>` : ''}
     ${!W.length ? emptyBox('translate', 'В словаре пока пусто', 'Добавьте слово выше или нажмите «В словарь» в уроке.') :
       WUI.tab === 'all' ? (list.map(row).join('') || emptyBox('search', 'Ничего не нашлось', 'Попробуйте другое слово.')) :
+      WUI.tab === 'hard' ? `<p class="hint mb">Сюда попадает слово, в котором вы ошиблись четыре раза. Оно уйдёт отсюда после трёх верных ответов подряд.</p>${list.map(row).join('') || emptyBox('circleCheck', 'Трудных слов нет', 'Отлично! Все слова даются вам легко.')}` :
         (Object.keys(byLesson).length ? Object.entries(byLesson).map(([lid, ws]) => `<div class="sec-title">${lid === '_' ? 'Добавлены вручную' : esc(S.lessons[lid]?.title || 'Урок')} · ${ws.length}</div>${ws.map(row).join('')}`).join('') : emptyBox('book', 'Пока нет слов по урокам', 'Добавляйте слова во время урока — они появятся здесь.'))}`}
   </div></div>`;
 }
@@ -119,7 +154,7 @@ const WORDACT = {
     openModal(`<h2>Редактировать слово</h2><form id="we"><div class="row mt mb"><label class="wpic lg" id="we-pic" style="cursor:pointer;${pic ? '' : `background:${softFor(w.term)};color:${colorFor(w.term)}`}" title="Сменить картинку">${pic ? `<img src="${pic}" alt="">` : esc(w.term[0].toUpperCase())}<input type="file" accept="image/*" data-wepic hidden></label><div class="small muted">Нажмите на плашку, чтобы загрузить свою картинку.${pic ? '<br><button type="button" class="btn xs ghost mt-s" id="we-nopic">Убрать картинку</button>' : ''}</div></div><div class="field"><label class="label">Слово</label><input class="input" name="term" value="${esc(w.term)}"></div><div class="field"><label class="label">Перевод</label><input class="input" name="tr" value="${esc(wTr(w))}"></div><p class="hint">Если изменить слово или перевод, изучение начнётся заново.</p><div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">Сохранить</button></div></form>`);
     $('[data-wepic]').onchange = async e => { const f = e.target.files[0]; if (!f) return; pic = await readImage(f, 400); $('#we-pic').innerHTML = `<img src="${pic}" alt="">`; };
     $('#we-nopic') && ($('#we-nopic').onclick = () => { pic = ''; $('#we-pic').innerHTML = esc(w.term[0].toUpperCase()); });
-    $('#we').onsubmit = e => { e.preventDefault(); const f = e.target; if (f.term.value.trim() !== w.term || f.tr.value.trim() !== wTr(w)) { w.lvl = 0; w.due = today(); w.own = 1; w.tr = f.tr.value.trim(); } w.term = f.term.value.trim() || w.term; w.pic = pic; save(); closeModal(); render(); toast('Слово сохранено', 'ok'); };
+    $('#we').onsubmit = e => { e.preventDefault(); const f = e.target; if (f.term.value.trim() !== w.term || f.tr.value.trim() !== wTr(w)) { wordReset(w); w.own = 1; w.tr = f.tr.value.trim(); } w.term = f.term.value.trim() || w.term; w.pic = pic; save(); closeModal(); render(); toast('Слово сохранено', 'ok'); };
   },
   'trainer': () => openTrainerSetup(),
   'g-cat': el => { GUI.cat = el.dataset.c; render(); },
@@ -139,16 +174,21 @@ function openTrainerSetup() {
   const due = dueWords().length;
   openModal(`<div class="row mb"><div class="ibox lg">${I('bookOpen', 's24')}</div><div><h2 style="margin:0">Учить слова</h2><p class="small muted">Выберите, как будете заниматься сегодня. Режимы пройдут по шагам.</p></div></div>
     <div class="label">Режимы занятия</div><div class="grid g2">${TRAIN_MODES.map(([id, t, d, ic]) => `<button class="opt multi ${prefs.modes.includes(id) ? 'sel' : ''}" data-act="tr-mode" data-m="${id}" style="align-items:flex-start" role="checkbox" aria-checked="${prefs.modes.includes(id)}"><span class="mk" style="margin-top:3px"></span><span class="grow"><span class="row gap-s b">${I(ic, 's16')} ${t}</span><span class="small muted" style="font-weight:500">${d}</span></span></button>`).join('')}</div>
-    <div class="field mt"><label class="label" for="tr-per">Слов за занятие</label><select class="input" id="tr-per">${[5, 10, 15, 20].map(n => `<option ${prefs.per === n ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Сегодня к повторению: ${due} ${plural(due, 'слово', 'слова', 'слов')}. Сначала повторяем их, затем знакомимся с новыми.</div></div>
+    <div class="field mt"><label class="label" for="tr-per">Слов за занятие</label><select class="input" id="tr-per">${[5, 10, 15, 20].map(n => `<option ${prefs.per === n ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="hint">Сегодня к повторению: ${due} ${plural(due, 'слово', 'слова', 'слов')}. Сначала слова, которые давно ждут повторения, затем новые. Не больше ${DAY_MAX} слов в день.</div></div>
     <div class="modal-actions"><button class="btn" data-act="modal-close">Отмена</button><button class="btn primary" data-act="tr-start">${I('play', 's16')} Начать</button></div>`, 'lg');
+}
+// Why there is nothing to learn now: today's 20 are done, or the next words wait for another day.
+function nothingDue(u = me()) {
+  if (dayWords(u.id).length >= DAY_MAX) return `На сегодня всё: ${DAY_MAX} слов. Продолжим завтра`;
+  const next = myWords(u).filter(w => w.due && w.s < LEARNED && w.due > today()).map(w => w.due).sort()[0];
+  return next ? `Сегодня всё повторено. Следующее повторение: ${next.split('-').slice(1).reverse().join('.')}` : 'Нет слов для тренировки';
 }
 const TRACT = {
   'tr-mode': el => { const p = S.prefs[me().id]; const m = el.dataset.m; p.modes = p.modes.includes(m) ? p.modes.filter(x => x !== m) : [...p.modes, m]; if (!p.modes.length) p.modes = [m]; save(); $$('[data-act=tr-mode]').forEach(b => { const on = p.modes.includes(b.dataset.m); b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); }); },
   'tr-start': () => {
     const p = S.prefs[me().id]; p.per = +$('#tr-per').value; save();
-    const W = myWords(); const due = W.filter(w => w.due <= today()); const rest = W.filter(w => w.due > today()).sort((a, b) => a.lvl - b.lvl);
-    const pick = [...randShuffle(due), ...rest].slice(0, p.per);
-    if (!pick.length) { toast('Нет слов для тренировки'); return; }
+    const pick = dueWords().slice(0, p.per);
+    if (!pick.length) { toast(nothingDue()); return; }
     const modes = TRAIN_MODES.map(m => m[0]).filter(m => p.modes.includes(m) && pick.some(w => !GFIT[m] || GFIT[m](w)));
     if (!modes.length) { toast('Для этой игры нужны отдельные слова, а не фразы'); return; }
     closeModal();
@@ -199,6 +239,15 @@ function answerFits(answer, w) {
   const b = w.id && baseOf(answer);
   return !!b && shareVariant(trLang(w) === 'kz' ? b.kz : b.ru, w.tr);
 }
+function makeRound(mode, w, words) {
+  const X = typeof GX !== 'undefined' ? GX[mode] : null, r = { w, ok: null, answer: '' };
+  if (mode === 'quiz') r.opts = randShuffle([w.term, ...poolFor(words, w, 'term')]);
+  if (mode === 'choose') r.opts = randShuffle([w.tr, ...poolFor(words, w, 'tr')]);
+  if (mode === 'tf') { r.truth = Math.random() < .55; r.shown = r.truth ? w.tr : (poolFor(words, w, 'tr', 1)[0] || w.tr + '?'); }
+  if (mode === 'anagram') { r.letters = randShuffle(w.term.split('')); if (r.letters.join('') === w.term && w.term.length > 1) r.letters.reverse(); r.built = []; }
+  X?.round?.(r, words);
+  return r;
+}
 function startGame(mode, words, opts = {}) {
   words = words.map(w => w.id ? { ...w, tr: wTr(w) } : w).filter(w => w.term && w.tr);
   const X = typeof GX !== 'undefined' ? GX[mode] : null, all = words, fit = GFIT[mode] ? words.filter(GFIT[mode]) : words;
@@ -208,15 +257,7 @@ function startGame(mode, words, opts = {}) {
   let deck = randShuffle(words);
   // Pairs: two words with the same translation would make a right pair look wrong.
   if (mode === 'match') { const own = deck.filter((w, i) => !deck.slice(0, i).some(x => shareVariant(x.tr, w.tr))); if (own.length > 1) deck = own; }
-  const rounds = X?.rounds ? X.rounds(words) : deck.slice(0, mode === 'match' ? 6 : X?.max || 20).map(w => {
-    const r = { w, ok: null, answer: '' };
-    if (mode === 'quiz') r.opts = randShuffle([w.term, ...poolFor(words, w, 'term')]);
-    if (mode === 'choose') r.opts = randShuffle([w.tr, ...poolFor(words, w, 'tr')]);
-    if (mode === 'tf') { r.truth = Math.random() < .55; r.shown = r.truth ? w.tr : (poolFor(words, w, 'tr', 1)[0] || w.tr + '?'); }
-    if (mode === 'anagram') { r.letters = randShuffle(w.term.split('')); if (r.letters.join('') === w.term && w.term.length > 1) r.letters.reverse(); r.built = []; }
-    X?.round?.(r, words);
-    return r;
-  });
+  const rounds = X?.rounds ? X.rounds(words) : deck.slice(0, mode === 'match' ? 6 : X?.max || 20).map(w => makeRound(mode, w, words));
   if (!rounds.length) { toast('Для этой игры не нашлось подходящих слов — добавьте ещё слов в словарь'); return; }
   G = { mode, opts, rounds, src: all, i: 0, phase: 'q', flip: false, sel: null, matched: [], miss: 0, tiles: null };
   if (mode === 'match') G.tiles = randShuffle(rounds.flatMap((r, i) => [{ i, t: r.w.term, side: 'a' }, { i, t: r.w.tr, side: 'b' }]));
@@ -290,7 +331,11 @@ function drawGame() {
 const HIDE_LETTER = new Set(['quiz', 'anagram', 'spell', 'say']); // the tile would show the first letter of the answer
 const TYPED = new Set(['spell', 'say', 'wheel']);
 function gAnswer(answer, good) { if (!G || G.phase !== 'q') return; const r = G.rounds[G.i]; r.ok = good; r.answer = answer; G.phase = 'a'; if (good) speak(r.w.term); drawGame(); }
-function gNext() { G.phase = 'q'; G.flip = false; if (G.i + 1 >= G.rounds.length) { G.phase = 'end'; gFinish(); } else G.i++; drawGame(); }
+function gNext() {
+  // In «Учить слова» a word answered «Не знаю» comes once more at the end of the session.
+  const r = G.rounds[G.i], X = typeof GX !== 'undefined' ? GX[G.mode] : null;
+  if (G.opts.srs && r && r.ok === false && !r.again && r.w.id && G.mode !== 'match' && !X?.rounds) G.rounds.push({ ...makeRound(G.mode, r.w, G.src), again: true });
+  G.phase = 'q'; G.flip = false; if (G.i + 1 >= G.rounds.length) { G.phase = 'end'; gFinish(); } else G.i++; drawGame(); }
 function gFinish() {
   const u = me(); const R = G.rounds; const good = R.filter(r => r.ok).length;
   const st = (S.gameStats[u.id] ||= { points: 0, games: 0, correct: 0, answers: 0, history: [] });
@@ -339,7 +384,7 @@ const GAMEACT = {
   },
   'g-stay': () => gameStay(),
   'g-leave': () => { closeModal(); render(); },
-  'g-again': () => { const o = G.opts, m = G.mode, w = typeof GX !== 'undefined' && GX[m]?.rounds ? G.src : G.rounds.map(r => r.w); closeModal(); startGame(m, w, o); },
+  'g-again': () => { const o = G.opts, m = G.mode, w = typeof GX !== 'undefined' && GX[m]?.rounds ? G.src : G.rounds.filter(r => !r.again).map(r => r.w); closeModal(); startGame(m, w, o); },
   'g-close': () => { const o = G.opts; const good = G.rounds.filter(r => r.ok).length, total = G.rounds.length; closeModal(); o.onDone && o.onDone(good, total); if (!o.step || o.last) render(); },
 };
 document.addEventListener('keydown', e => {
@@ -354,6 +399,7 @@ const GUI = { tab: 'games', cat: 'Все игры', q: '', lastGame: null };
 function gameSets(u = me()) {
   const W = myWords(u); const sets = [{ id: 'all', title: 'Весь словарь', desc: 'Все слова из вашего словаря.', words: W }];
   if (dueWords(u).length) sets.push({ id: 'due', title: 'На повторении сегодня', desc: 'Слова, у которых подошёл срок.', words: dueWords(u) });
+  if (hardWords(u).length) sets.push({ id: 'hard', title: 'Трудные слова', desc: 'Слова, которые даются тяжелее всего.', words: hardWords(u) });
   const byL = {}; W.forEach(w => { if (w.lesson) (byL[w.lesson] ||= []).push(w); });
   Object.entries(byL).forEach(([lid, ws]) => sets.push({ id: 'l:' + lid, title: S.lessons[lid]?.title || 'Урок', desc: 'Слова, добавленные из урока.', words: ws }));
   return sets;

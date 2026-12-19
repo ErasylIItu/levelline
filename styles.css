@@ -212,8 +212,8 @@ table.t tr:last-child td{border-bottom:0}
 .auth-form{display:grid;place-items:center;padding:36px clamp(24px,5vw,72px);background:var(--surface)}
 .auth-form .btn{min-height:44px}
 .auth-box{width:100%;max-width:400px}
-.role-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
-.role-pick button{border:1.5px solid var(--line-2);border-radius:var(--r);padding:14px;text-align:left;background:var(--surface);transition:all .15s;display:flex;flex-direction:column;gap:6px}
+.role-pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.role-pick button{border:1.5px solid var(--line-2);border-radius:var(--r);padding:14px;text-align:center;align-items:center;background:var(--surface);transition:all .15s;display:flex;flex-direction:column;gap:6px}
 .role-pick button svg{color:var(--muted)}
 .role-pick button.on{border-color:var(--primary);background:var(--brand-soft)}
 .role-pick button.on svg{color:var(--brand-ink)}
@@ -276,7 +276,8 @@ table.t tr:last-child td{border-bottom:0}
   .auth-login h1{font-size:30px}
   .auth-login .role-pick{gap:12px}
   .auth-login .role-pick button{padding:12px}
-  .auth-login .role-pick .small{font-size:12px}
+  .role-pick button{padding:12px 8px;align-items:center;text-align:center}
+  .auth-login .role-pick button .b{font-size:15px}
   .auth-login .input{height:50px}
 }
 @media (max-width:380px){.auth-title{font-size:24px}.auth-art{height:300px}}
@@ -2140,3 +2141,54 @@ a.gm-go{text-decoration:none}
 .ai-better{padding:16px 18px;border-radius:var(--r);background:var(--surface-2)}.ai-better mark{background:none;box-shadow:none;padding:0;color:var(--brand);font-weight:600}
 .ai-full>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:600;font-size:16px;color:var(--brand-ink);text-decoration:underline;text-underline-offset:4px}.ai-full[open]>summary{margin-bottom:6px}
 @media(max-width:600px){.ai-card>section{padding-inline:14px}.ai-crits{grid-template-columns:1fr}.ai-advice{padding:16px}}
+
+/* Roles (roles.js): the mark under an answer */
+.mark-pick .chip{min-width:44px;min-height:40px;justify-content:center}
+.msg-row .msg-text:empty{display:none}
+.mark-pick .chip{flex:none;padding:0}
+@media (max-width:640px){
+  .team-row{flex-wrap:wrap}
+  .team-row .avatar + .grow{min-width:60%}
+  .mark-pick .chip{min-width:40px;width:40px;height:40px}
+  .mark-pick{gap:6px}
+  .mark-pick .small{width:100%}
+}
+
+/* A group without a curator: the button is in the group itself */
+.cur-add{border-color:var(--primary);color:var(--primary)}
+@media (max-width:640px){
+  .cls{flex-wrap:wrap}
+  .cls > .grow{flex:1 1 0;min-width:0}
+  .cls > .btn{width:100%;justify-content:center}
+}
+/* «Добавить уроки»: materials, and their lessons when opened */
+.mat-pick{max-height:52vh;overflow:auto;display:grid;gap:10px}
+.mat-pick .list-row{margin:0}
+.mat-lessons:not([hidden]){display:grid;gap:4px;padding:8px 0 4px 18px}
+.mat-lessons label{min-height:40px}
+@media (max-width:640px){.mat-item .list-row{flex-wrap:wrap}.mat-item .list-row > label{flex:1 1 100%}}
+/* Choosing a curator or a group */
+.pick-list{max-height:38vh;overflow:auto}
+.pick-list .opt{text-align:left;flex-shrink:0}
+/* Result of the final test */
+.final-res{display:flex;align-items:center;gap:14px;flex-wrap:wrap;width:100%;padding:16px 18px;border-radius:var(--r-sm)}
+.final-res .grow{display:flex;flex-direction:column;gap:3px;min-width:180px}
+.final-res.ok{background:var(--ok-soft)}.final-res.bad{background:var(--warn-soft)}
+.final-res.ok>svg,.final-res.ok b{color:var(--ok)}.final-res.bad>svg{color:var(--warn)}
+.badge-btn{border:0;cursor:pointer;font-family:inherit}
+.badge-btn:hover{filter:brightness(.95)}
+
+/* ---------- reviews of lessons (stage 3, reviews.js) ---------- */
+.rv-box{margin:12px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);text-align:left}
+.rv-box textarea{width:100%;margin-top:8px;resize:vertical;min-height:56px}
+.rv-pick{display:flex;gap:4px;margin-top:6px}
+.rv-pick button{font-size:30px;line-height:1;width:40px;height:40px;border:0;border-radius:8px;background:none;color:#D9D2E6;cursor:pointer;transition:color .15s,transform .15s}
+.rv-pick button.on{color:#F5B301}
+.rv-pick button:hover{transform:scale(1.15)}
+.rv-pick button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.rv-show{display:inline-flex;gap:1px;font-size:16px;line-height:1;color:#D9D2E6;letter-spacing:0}
+.rv-show .on{color:#F5B301}
+.rv-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.rv-row{align-items:flex-start}
+.rv-avg{display:flex;flex-direction:column;align-items:center;min-width:64px}
+.rv-avg b{font-size:18px;color:var(--brand-ink);white-space:nowrap}
