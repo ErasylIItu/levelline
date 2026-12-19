@@ -1,0 +1,6 @@
+# Only what the deploy of Edge Functions needs. The project itself is set up in the Supabase dashboard.
+project_id = "izquloyftswhpxkkdvoa"
+
+[functions.ai-essay]
+# The function checks the student's login itself, through the database (prototype_ai_begin).
+verify_jwt = false

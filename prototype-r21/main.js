@@ -12,8 +12,8 @@ const NAV = {
   teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Классы', 't/class|t/view'], ['#/t/students', 'users', 'Ученики', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
   student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson'], ['#/s/path', 'map', 'Мой путь', 's/path', 'Путь'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
-// Bottom bar on phones: five items, the rest stay in the side menu.
-const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/path', '#/s/words', '#/s/rating', '#/settings'] };
+// Bottom bar on phones: five items, the rest stay in the side menu (a student's profile also opens from the picture at the top).
+const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/path', '#/s/words', '#/s/games', '#/s/rating'] };
 function navCount(n) {
   const u = me();
   if (u.role === 'teacher' && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
@@ -318,7 +318,7 @@ function goToCabinet() {
 let lastPath = '';
 /* The site is closed for now: only the owner's account may use it. The address is kept as a SHA-256 hash,
    so it is not readable in the site's code. Everyone else sees a short "closed" page. Set on: false to reopen. */
-const SITE_LOCK = { on: true, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3', '1e08325d550a0d139a997471289cc08932e0313e76b01c2811ddba0cdfeac6cd'],
+const SITE_LOCK = { on: false, allow: ['aeec68cb93c56f02891b7bb40c18484987240a010ac9c01adf091f2ae0878dc3', '1e08325d550a0d139a997471289cc08932e0313e76b01c2811ddba0cdfeac6cd'],
   // The sign-in page is hidden too. The owner opens it once per browser with a secret link #/open/<key>;
   // only the key's SHA-256 hash is in the code.
   key: '658135883736034040a97be11c4ffd0508f6d10f13cb517064b9a04fdb738fac' };
@@ -387,6 +387,7 @@ function render() {
   else if (k === 's/home') { html = viewSHome(); title = 'Главная'; }
   else if (p[0] === 's' && p[1] === 'lesson') { html = viewSLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
   else if (p[0] === 's' && p[1] === 'path') { html = viewSPath(p[2]); after = pathAfter; title = 'Мой путь'; }
+  else if (p[0] === 's' && p[1] === 'words' && p[2]) { html = viewWord(p[2]); after = () => wordAfter(p[2]); title = 'Словарь'; }
   else if (k === 's/words') { html = viewWords(); after = wordsAfter; title = 'Мои слова'; }
   else if (k === 's/games') { html = viewGames(); after = gamesAfter; wide = 'full'; title = 'Игры'; }
   else if (k === 'settings') { html = viewSettings(); after = settingsAfter; title = 'Профиль'; }
@@ -412,7 +413,7 @@ function searchItems(q) {
   if (u.role === 'student') {
     for (const c of myClasses(u)) for (const cl of c.lessons) if (lessonOpenFor(c, cl, u.id) && hit(lessonTitle(cl))) out.push(['bookOpen', lessonTitle(cl), c.title, `#/s/lesson/${c.id}/${cl.id}`]);
     for (const c of myClasses(u)) if (hit(c.title)) out.push(['folder', c.title, 'Материалы класса', `#/s/materials?c=${c.id}`]);
-    for (const w of S.words[u.id] || []) if (hit(w.term) || hit(w.tr)) out.push(['dict', w.term, w.tr || 'Словарь', '#/s/words']);
+    for (const w of S.words[u.id] || []) if (hit(w.term) || hit(w.tr) || hit(wTr(w))) out.push(['dict', w.term, wTr(w) || 'Словарь', wordHref(w)]);
   } else {
     for (const c of myClasses(u)) if (hit(c.title)) out.push(['cap', c.title, 'Класс', `#/t/class/${c.id}`]);
     for (const id of [...new Set(myClasses(u).flatMap(c => c.students))]) { const st = userById(id); if (st && (hit(st.name) || hit(st.email))) out.push(['user', st.name, 'Ученик', '#/t/students']); }
@@ -448,8 +449,9 @@ function bellMenu(btn) {
 
 /* ---------- main actions ---------- */
 const MAINACT = {
-  'modal-close': () => closeModal(),
-  'modal-bg': (el, e) => { if (e.target === el) closeModal(); },
+  'modal-close': () => G ? gameExit() : closeModal(),
+  // A tap beside the window must not throw away a started game.
+  'modal-bg': (el, e) => { if (e.target !== el) return; if (!G) closeModal(); else if (G.phase === 'end' || !gStarted()) gameExit(); },
   'menu': () => { if (compactMenu.matches) document.body.classList.toggle('menu-open'); else localStorage.setItem('levelline:menu-collapsed', document.body.classList.toggle('menu-collapsed') ? '1' : ''); syncSidebar(); },
   'recover-other': () => { recoveryEmail = ''; location.hash = '#/recover'; render(); },
   'logout': async () => {
@@ -496,7 +498,7 @@ const MAINACT = {
   'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-классы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 
-const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, TACT, SACT, PATHACT, LIONACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, GAMEACT, TRACT, WORDACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
@@ -508,7 +510,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if ($('#ctx-menu')) closeMenu(); else if ($('#modal-root .overlay')) closeModal(); else if (document.body.classList.contains('menu-open') && !$('.gap-menu:popover-open')) { document.body.classList.remove('menu-open'); syncSidebar(); } }
+  if (e.key === 'Escape') { if ($('#ctx-menu')) closeMenu(); else if ($('#modal-root .overlay')) { if (G) gameExit(); else closeModal(); } else if (document.body.classList.contains('menu-open') && !$('.gap-menu:popover-open')) { document.body.classList.remove('menu-open'); syncSidebar(); } }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]:not(button)')) { e.preventDefault(); e.target.click(); }
 });
 /* The app is a single page: a form must never reload it (inline handlers are blocked by the CSP). */
@@ -563,7 +565,7 @@ i18nStart();
       cloudReady = true;
       render();
       const sync = async () => {
-        if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
+        if (!me() || document.hidden || lsort || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
         const before = JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions]);
         if (await Cloud.changed()) {
           await Cloud.refresh();

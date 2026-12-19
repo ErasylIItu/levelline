@@ -25,7 +25,9 @@ const ymd = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.g
 const today = () => ymd(new Date());
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const weekStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-const fmtDate = d => new Date(d).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' });
+// Many browsers have no Kazakh dates and would write «M12 16».
+const KK_MONTHS = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
+const fmtDate = d => LANG === 'kk' ? `${new Date(d).getDate()} ${KK_MONTHS[new Date(d).getMonth()]}` : new Date(d).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' });
 const fmtTime = d => new Date(d).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 const fmtDT = d => fmtDate(d) + ', ' + fmtTime(d);
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад'; const h = Math.round(m / 60); if (h < 24) return h + ' ч назад'; return fmtDate(t); };

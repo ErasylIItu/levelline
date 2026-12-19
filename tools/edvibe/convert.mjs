@@ -144,7 +144,7 @@ function convert(x, where, skipped) {
     case 10: for (const q of jd.QuestionWithCodingTexts || []) { const text = gaps(rich(q.Text)); /\[[^\]]*\]/.test(text) ? add('gap_input', title, { text }) : add('essay', title, { prompt: text }); } break;
     case 13: for (const q of jd.QuestionWithCodingTexts || []) add('gap_select', title, { text: rich(q.Text) }); break;
     case 18: add('gap_drag', title, { text: rich(jd.PasteWordByDrag.Text) }); break;
-    case 14: { const qa = jd.QuestionAnswers || []; add('truefalse', title, { items: (jd.Questions || []).map((q, i) => ({ s: one(q.Question), v: qa[i] === 'true' })) }); break; }
+    case 14: { const qa = jd.QuestionAnswers || []; add('truefalse', title, { items: (jd.Questions || []).map((q, i) => ({ s: one(q.Question), v: qa[i] === 'NotStated' ? 'ns' : qa[i] === 'true' })), ...(qa.includes('NotStated') ? { ns: true } : {}) }); break; }
     case 15: add('order_sentence', title, { items: (jd.QuestionWithCodingTexts || []).map(q => plain(q.Text.split('/').join(' '))) }); break;
     case 17: { const w = jd.MappingImageByDrag.Text.split('/').map(one); add('pic_drag', title, { items: pics().map((p, i) => ({ img: M(p.Url), w: w[i] })) }); break; }
     case 38: add('pic_drag', title, { items: pics().map((p, i) => ({ img: M(p.Url), w: one(jd.ImageInputCorrectWord.Items[i].Text) })) }); break;

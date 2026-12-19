@@ -21,7 +21,8 @@ function heroBanner(href, label) {
 const quickRow = () => `<div class="quick-row" aria-hidden="true">${'<span></span>'.repeat(5)}</div>`;
 function lessonRow(c, x, u) {
   const href = x.l && ['done', 'now', 'open'].includes(x.status) ? `#/s/lesson/${c.id}/${x.cl.id}${x.status === 'now' && x.stats?.done ? `?s=${nextLessonSection(x.l, u.id, c.id)}` : ''}` : '';
-  const pct = x.done ? 100 : x.stats && href ? x.stats.pct : 0;
+  // The share of tasks really done, also when the lesson was finished early; a passed lesson without tasks is full.
+  const pct = x.done && !x.stats?.total ? 100 : x.stats && href ? x.stats.pct : 0;
   const end = x.done ? `<span class="lr-done" aria-label="Пройден">${I('check', 's16')}</span>` : href ? `<span class="lr-go">${I('right', 's20')}</span>` : `<span class="lr-lock" aria-label="Закрыт">${I('lock', 's16')}</span>`;
   const sub = x.final ? `Урок ${x.i + 1} · итоговый тест` : `Урок ${x.i + 1} · ${esc(c.title)}`;
   const inner = `<span class="lr-thumb" style="background-image:url(media/ui/lesson-${LESSON_ART[x.i % LESSON_ART.length]}.jpg)"><span class="lr-play">${I('play', 's16')}</span></span>
@@ -338,7 +339,7 @@ function showLessonResults({ lesson, classroom, sid }, celebrate) {
   const party = lionParty(lesson, classroom, sid, celebrate);
   PUI.open = null; PUI.jump = true;   // the path opens at the next lesson
   openLessonFinishDialog(`${party.scene}<div class="finish-header"><h2 id="finish-title" tabindex="-1" autofocus>${party.title}</h2><p translate="no">${esc(lesson.title)}</p></div>
-    <div class="finish-metrics"><div><strong>${stats.done}/${stats.total}</strong><span>выполнено</span></div>${auto ? `<div><strong>${correct}/${auto}</strong><span>верно с автопроверкой</span></div>` : ''}${remaining ? `<div><strong>${remaining}</strong><span>пропущено</span></div>` : ''}</div>
+    <div class="finish-metrics"><div><strong>${stats.total ? stats.pct : 100}%</strong><span>${stats.total ? `сделано ${stats.done} из ${stats.total}` : 'выполнено'}</span></div>${auto ? `<div><strong>${correct}/${auto}</strong><span>верно с автопроверкой</span></div>` : ''}${remaining ? `<div><strong>${remaining}</strong><span>пропущено</span></div>` : ''}</div>
     ${sections.some(section => section.total) ? `<details class="finish-details"><summary>По разделам</summary><ul class="finish-section-list">${sections.filter(section => section.total).map(section => `<li><div><span>${esc(section.title)}</span><strong>${section.done}/${section.total}</strong></div></li>`).join('')}</ul></details>` : ''}
     <div class="modal-actions finish-actions"><a class="btn ${next ? '' : 'primary'}" href="#/s/path/${classroom.id}" data-act="modal-close">${I('map', 's16')} Мой путь</a>${next ? `<a class="btn primary" href="#/s/lesson/${classroom.id}/${next.id}" data-act="modal-close">Следующий урок ${I('right', 's16')}</a>` : ''}</div>`, 'finish-dialog finish-party');
 }

@@ -1,48 +1,66 @@
 'use strict';
 /* =========================================================
-   «Мой путь»: the student's way through one class as streets of winter New York.
-   A stage (classPath in teacher.js) = one district. A street is put together from picture pieces
-   (media/ui/path, sizes in STREET): city, rows of street things, square. So it gets longer or
-   shorter with the number of lessons in the stage. d = computer pieces, p = phone pieces.
+   «Мой путь»: the student's way through one class as winter streets of twelve places.
+   A stage (classPath in teacher.js) = one place. A street is put together from picture pieces
+   (media/ui/path, sizes in STREET) that lie on plain snow: city, up to three rows of street things
+   (a, x, b), the end scene. A place shows only its own things: a longer street gets more snow
+   between the rows, never rows of another place. d = computer pieces, p = phone pieces.
+   The edges of a, x, b and end go around the things and are soft: file = height + STREET_CUT rows at
+   every inner edge. pic: file name when it is not the key. tie: rows a and x may not be moved apart.
    ========================================================= */
 const STREET = {
-  manhattan: { name: 'Manhattan', d: { city: 455, a: 383, x: 372, b: 276, end: 372 }, p: { city: 556, a: 478, x: 472, b: 352, end: 424 } },
-  park: { name: 'Central Park', d: { city: 445, a: 293, b: 328, end: 376 }, p: { city: 528, a: 454, b: 410, end: 424 } },
-  brooklyn: { name: 'Brooklyn', d: { city: 478, a: 380, x: 366, b: 236, end: 376 }, p: { city: 584, a: 418, x: 410, b: 398, end: 426 } },
-  times: { name: 'Times Square', d: { city: 472, a: 340, b: 276, end: 376 }, p: { city: 546, a: 462, b: 392, end: 462 } },
+  manhattan: { name: 'Manhattan', pic: 'manhattan-st', d: { city: 455, a: 361, b: 280, end: 390 }, p: { city: 556, a: 456, b: 360, end: 438 } },
+  harvard: { name: 'Harvard', d: { city: 440, a: 288, x: 240, b: 312, end: 359 }, p: { city: 480, a: 228, x: 300, b: 312, end: 454 } },
+  london: { name: 'London', d: { city: 440, a: 252, x: 272, b: 364, end: 311 }, p: { city: 480, a: 208, x: 300, b: 376, end: 410 } },
+  park: { name: 'Central Park', pic: 'park-st', d: { city: 445, a: 275, b: 328, end: 394 }, p: { city: 528, a: 436, b: 408, end: 444 } },
+  chicago: { name: 'Chicago', d: { city: 440, a: 224, x: 324, b: 352, end: 298 }, p: { city: 480, a: 200, x: 340, b: 328, end: 426 } },
+  oxford: { name: 'Oxford', tie: true, d: { city: 440, a: 248, x: 300, b: 292, end: 359 }, p: { city: 480, a: 200, x: 332, b: 328, end: 434 } },
+  sanfrancisco: { name: 'San Francisco', d: { city: 440, a: 264, x: 288, b: 328, end: 319 }, p: { city: 480, a: 200, x: 292, b: 280, end: 522 } },
+  brooklyn: { name: 'Brooklyn', pic: 'brooklyn-st', d: { city: 478, a: 358, b: 236, end: 398 }, p: { city: 584, a: 400, b: 396, end: 446 } },
+  edinburgh: { name: 'Edinburgh', d: { city: 440, a: 228, x: 296, b: 260, end: 373 }, p: { city: 480, a: 204, x: 352, b: 340, end: 398 } },
+  washington: { name: 'Washington', d: { city: 440, a: 232, x: 296, b: 356, end: 314 }, p: { city: 480, a: 200, x: 292, b: 368, end: 434 } },
+  toronto: { name: 'Toronto', d: { city: 440, a: 208, x: 344, b: 320, end: 326 }, p: { city: 480, a: 200, x: 316, b: 316, end: 462 } },
+  times: { name: 'Times Square', pic: 'times-st', d: { city: 472, a: 320, b: 276, end: 396 }, p: { city: 546, a: 438, b: 396, end: 482 } },
 };
-const STREET_TOUR = ['manhattan', 'park', 'brooklyn'];   // repeats for long classes; the last stage is always Times Square
-const STREET_SOFT = 36;                                  // every piece but the city starts with this many soft rows
-// Distances in picture pixels: city to the first button, between buttons, last button to the end, room for the lesson card.
+// The order of the places; repeats for classes of more than twelve stages. The last stage is always Times Square.
+const STREET_TOUR = ['manhattan', 'harvard', 'london', 'park', 'chicago', 'oxford', 'sanfrancisco', 'brooklyn', 'edinburgh', 'washington', 'toronto'];
+const STREET_CUT = 126;
+const STREET_SNOW = { d: 516, p: 566 };   // height of the snow picture that repeats under the pieces
+// Distances in picture pixels: city to the first button, between buttons, last button to the end, room for the lesson card,
+// the most snow between two rows (a street that needs more shows its own rows once again, mirrored).
 const STREET_KIND = {
-  d: { w: 1122, first: 88, step: 172, gap: 235, tail: 172, card: 0, cardLast: 172, slack: 60 },
-  p: { w: 887, first: 135, step: 285, gap: 400, tail: 262, card: 500, cardLast: 735, slack: 0 },
+  d: { w: 1122, first: 88, step: 172, gap: 235, tail: 172, card: 0, cardLast: 172, slack: 60, snow: 700 },
+  p: { w: 887, first: 135, step: 285, gap: 400, tail: 262, card: 500, cardLast: 735, slack: 0, snow: 900 },
 };
 const stagePlace = (n, count) => count > 1 && n === count ? 'times' : STREET_TOUR[(n - 1) % STREET_TOUR.length];
 
 // Pieces of one street and the height of every lesson button, in picture pixels.
 function streetPlan(place, count, nowAt, kind) {
-  const k = STREET_KIND[kind], own = STREET[place][kind];
+  const k = STREET_KIND[kind], pl = STREET[place], own = pl[kind];
   const extra = nowAt >= 0 && nowAt < count - 1 ? k.card : 0, tail = nowAt === count - 1 ? k.cardLast : k.tail;
   const need = own.city + k.first + (count - 1) * k.step + extra + tail - (count > 2 ? k.slack : 0);
-  // Rows taken from other districts, so a long street does not repeat itself.
-  const bs = ['times', 'park', 'brooklyn'].filter(x => x !== place), xs = ['brooklyn', 'manhattan'].filter(x => x !== place);
-  const size = list => list.reduce((n, [pl, pc]) => n + STREET[pl][kind][pc], 0);
-  let rows = [];
-  while (own.city + own.end + size(rows) < need) {
-    if (!rows.length) rows = [[place, 'a']];
-    else if (rows.length === 1) rows.push([place, 'b']);
-    else { const i = rows.length - 2; rows.splice(-1, 0, i % 2 ? [xs[(i >> 1) % xs.length], 'x'] : [bs[(i >> 1) % bs.length], 'b']); }
-  }
-  const pieces = [[place, 'city'], ...rows, [place, 'end']], h = size(pieces);
+  const all = ['a', 'x', 'b'].filter(pc => own[pc]), rows = [];
+  const short = () => need - own.city - own.end - rows.reduce((n, r) => n + own[r.pc], 0);
+  // Places for more snow: after every row (but not between the two tied ones).
+  const joint = r => !(pl.tie && r.pc === 'a');
+  const joints = () => rows.filter(joint).length;
+  // Row a always stays right under the city: the tops of its things are in the city picture.
+  while (short() > 0 && rows.length < all.length || !rows.length) rows.push({ pc: all[rows.length] });
+  // A very long street (a section of about 18 lessons made by the teacher) shows its rows again, every second time mirrored.
+  for (let turn = 1; joints() && short() > joints() * k.snow; turn++) all.slice(1).forEach(pc => rows.push({ pc, flip: turn % 2 === 1 }));
+  const snow = joints() ? Math.max(0, short()) / joints() : 0;
+  const pieces = [{ pc: 'city' }, ...rows, { pc: 'end' }], h = own.city + own.end + rows.reduce((n, r) => n + own[r.pc], 0) + snow * joints();
   const last = h - tail, room = last - extra - own.city - k.first, step = count > 1 ? Math.min(k.gap, room / (count - 1)) : 0;
   const ys = Array.from({ length: count }, (_, i) => last - (count - 1 - i) * step - (nowAt >= 0 && i <= nowAt ? extra : 0));
+  const pct = n => (n / h * 100).toFixed(3);
   let y = 0;
-  const bg = pieces.map(([pl, pc]) => {
-    const soft = pc === 'city' ? 0 : STREET_SOFT, hh = STREET[pl][kind][pc], top = y - soft; y += hh;
-    return `<i style="top:${(top / h * 100).toFixed(3)}%;height:${((hh + soft) / h * 100).toFixed(3)}%;background-image:url(media/ui/path/${pl}-${kind}-${pc}.webp)"></i>`;
+  const bg = pieces.map(r => {
+    const row = r.pc !== 'city' && r.pc !== 'end', up = r.pc === 'city' ? 0 : STREET_CUT, top = y - up;
+    y += own[r.pc] + (row && joint(r) ? snow : 0);
+    return `<i style="top:${pct(top)}%;height:${pct(own[r.pc] + up + (row ? STREET_CUT : 0))}%;background-image:url(media/ui/path/${pl.pic || place}-${kind}-${r.pc}.webp)${r.flip ? ';transform:scaleX(-1)' : ''}"></i>`;
   }).join('');
-  return { h, w: k.w, ys, bg };
+  const ground = `<i class="snow" style="background-image:url(media/ui/path/snow-${kind}.webp);background-size:100% ${pct(STREET_SNOW[kind])}%"></i>`;
+  return { h, w: k.w, ys, bg: ground + bg };
 }
 function streetXs(count, nowAt, kind) {
   const side = kind === 'd' ? [50, 58, 46, 55, 49, 42, 52, 60] : [39, 62];

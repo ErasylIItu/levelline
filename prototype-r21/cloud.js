@@ -92,20 +92,46 @@ function cloudExercise(original) {
   return { ex, key };
 }
 
-function cloudWorkspace(state) {
-  const keys = {}, publicLessons = {};
-  for (const [id, lesson] of Object.entries(state.lessons)) {
-    const lessonKeys = keys[id] = {};
-    publicLessons[id] = { id, title: lesson.title, overview: lesson.overview, sections: lesson.sections.map(section => ({
-      id: section.id, title: section.title, skill: section.skill, ex: section.ex.filter(ex => !ex.hidden).map(original => {
-        const { ex, key } = cloudExercise(original);
-        if (key) lessonKeys[ex.id] = key;
-        return ex;
-      }),
-    })) };
+/* Raise this number whenever cloudExercise or cloudLesson starts to make something else out of the same lesson.
+   Only changed lessons are sent to the server, so without a new number the others would keep their old answer keys. */
+const CLOUD_FORMAT = 1;
+
+/* What students get from a lesson: the answer keys stay on the server, the public version has no answers. */
+function cloudLesson(id, lesson) {
+  const keys = {};
+  const open = { id, title: lesson.title, overview: lesson.overview, ...(lesson.level ? { level: lesson.level } : {}), sections: lesson.sections.map(section => ({
+    id: section.id, title: section.title, skill: section.skill, ex: section.ex.filter(ex => !ex.hidden).map(original => {
+      const { ex, key } = cloudExercise(original);
+      if (key) keys[ex.id] = key;
+      return ex;
+    }),
+  })) };
+  return { keys, open };
+}
+
+/* The teacher's work as text, lesson by lesson: comparing two of these shows what has to be sent. */
+const CLOUD_LISTS = ['classes', 'materials', 'events'];
+function cloudSnapshot(state) {
+  const text = { classes: state.classes.map(({ students, ...group }) => group), materials: state.materials, events: state.events };
+  return { lessons: Object.fromEntries(Object.entries(state.lessons).map(([id, lesson]) => [id, JSON.stringify(lesson)])),
+    ...Object.fromEntries(CLOUD_LISTS.map(name => [name, JSON.stringify(text[name] ?? [])])) };
+}
+const sameText = (a, b) => a === b || (a != null && b != null && sameData(JSON.parse(a)) === sameData(JSON.parse(b)));
+function cloudChanges(from, to) {
+  return { lessons: Object.keys(to.lessons).filter(id => !sameText(from.lessons[id], to.lessons[id])),
+    removed: Object.keys(from.lessons).filter(id => !(id in to.lessons)),
+    lists: CLOUD_LISTS.filter(name => !sameText(from[name], to[name])) };
+}
+const noChanges = diff => !diff.lessons.length && !diff.removed.length && !diff.lists.length;
+function cloudPatch(snapshot, ids) {
+  const patch = { lessons: {}, keys: {}, publicLessons: {} };
+  for (const id of ids) {
+    const lesson = patch.lessons[id] = JSON.parse(snapshot.lessons[id]);
+    const { keys, open } = cloudLesson(id, lesson);
+    patch.keys[id] = keys;
+    patch.publicLessons[id] = open;
   }
-  return { materials: state.materials, lessons: state.lessons, events: state.events, keys, publicLessons,
-    classes: state.classes.map(({ students, ...group }) => group) };
+  return patch;
 }
 
 function cloudBlank() {
@@ -229,7 +255,8 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution']);
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
+    'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
   const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_name', 'prototype_comment']);
@@ -255,9 +282,9 @@ async function openCloud() {
     return data;
   };
   const redirect = new URL(location.pathname, location.origin).href;
-  let actor = null, requestedRole = null, revision = 0, savedWorkspace = '', savedPersonal = '', saving = Promise.resolve();
+  let actor = null, requestedRole = null, revision = 0, savedWork = null, savedPersonal = '', saving = Promise.resolve();
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
-  let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSave = '';
+  let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSaves = [];
   const mediaCache = new Map();
 
   function personal(state, id) {
@@ -277,7 +304,7 @@ async function openCloud() {
     }
     actor = state.actor;
     revision = state.revision;
-    savedWorkspace = state.teacher ? JSON.stringify(cloudWorkspace(next)) : '';
+    savedWork = state.teacher ? cloudSnapshot(next) : null;
     savedPersonal = JSON.stringify(personal(next, actor));
     delete next.personal;
     for (const [key, data] of coldLoaded) {
@@ -293,7 +320,7 @@ async function openCloud() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; conflict = false; S = cloudBlank(); saveSettled();
     sessionEnded = true; seenMark = null; coldLoaded.clear();
-    savedWorkspace = savedPersonal = '';
+    savedWork = null; savedPersonal = '';
   }
 
   /* Background sync asks the server a tiny question first: has anything I can see changed?
@@ -342,7 +369,7 @@ async function openCloud() {
   }
 
   /* Work that could not be saved because of the connection stays on the page and is saved again by itself. */
-  function saveSettled() { unsavedWork = false; saveTries = 0; lostSave = ''; clearTimeout(saveTimer); }
+  function saveSettled() { unsavedWork = false; saveTries = 0; lostSaves = []; clearTimeout(saveTimer); }
   function saveLater() {
     unsavedWork = true;
     clearTimeout(saveTimer);
@@ -355,32 +382,84 @@ async function openCloud() {
   }
   const isTemporary = error => serverBusy(error) || answerLost(error) || error?.status === 429;
   window.addEventListener('online', () => { if (unsavedWork) { saveTries = 0; saveLater(); } });
-  async function saveWorkspace(workspace) {
-    try {
-      revision = await rpc('prototype_save', { p_revision: revision, p_content: JSON.parse(workspace) });
-    } catch (error) {
-      if (answerLost(error)) lostSave = workspace;
-      if (error.code !== '40001' || !lostSave) throw error;
+  /* Sends one patch. "after" is the teacher's work as it will be on the server.
+     Returns false when the server turned out to have an earlier save of ours: compare again and send the rest. */
+  async function sendPatch(patch, after) {
+    try { revision = await rpc('prototype_save_part', { p_revision: revision, p_patch: patch }); }
+    catch (error) {
+      if (answerLost(error)) lostSaves.push(after);
+      if (error.code !== '40001' || !lostSaves.length) throw error;
       // "Changed elsewhere" may be our own save whose answer was lost: compare before asking the teacher.
       const state = await rpc('prototype_state');
-      if (!state.teacher || sameData(cloudWorkspace({ ...cloudBlank(), ...state })) !== sameData(JSON.parse(lostSave))) throw error;
+      const now = state.teacher && cloudSnapshot({ ...cloudBlank(), ...state });
+      const mine = now && lostSaves.find(work => noChanges(cloudChanges(now, work)));
+      if (!mine) throw error;
       revision = state.revision;
-      if (workspace !== lostSave) revision = await rpc('prototype_save', { p_revision: revision, p_content: JSON.parse(workspace) });
+      savedWork = mine;
+      lostSaves = [];
+      return false;
     }
-    lostSave = '';
-    savedWorkspace = workspace;
+    savedWork = after;
+    lostSaves = [];
+    return true;
+  }
+  async function sendWork(work, diff, full) {
+    // All lessons together may be too big for one request: they go in groups, the lists always go last.
+    const groups = [[]];
+    let size = 0;
+    for (const id of full ? Object.keys(work.lessons) : diff.lessons) {
+      const more = work.lessons[id].length;
+      if (size && size + more > 700000) { groups.push([]); size = 0; }
+      groups.at(-1).push(id);
+      size += more;
+    }
+    for (const [i, ids] of groups.entries()) {
+      const patch = { ...cloudPatch(work, ids), ...(full ? { full: true } : {}) };
+      const last = i === groups.length - 1;
+      if (last) {
+        patch.format = CLOUD_FORMAT;
+        patch.removed = diff.removed;
+        for (const name of full ? CLOUD_LISTS : diff.lists) patch[name] = JSON.parse(work[name]);
+      } else if (!full) patch.format = CLOUD_FORMAT;
+      const after = last ? work : { ...savedWork, lessons: { ...savedWork.lessons, ...Object.fromEntries(ids.map(id => [id, work.lessons[id]])) } };
+      if (!await sendPatch(patch, after)) return false;
+    }
+    return true;
+  }
+  async function saveWork(work) {
+    savedWork ??= cloudSnapshot(cloudBlank());
+    for (let full = false; ;) {
+      const diff = cloudChanges(savedWork, work);
+      if (!full && noChanges(diff)) { savedWork = work; return; }
+      try {
+        if (await sendWork(work, diff, full)) return;
+        full = false;
+      } catch (error) {
+        if (error.code === 'LL001' && !full) full = true;         // the server keeps answer keys made by older rules
+        else if (error.code === 'PGRST202') { await saveWhole(work); return; }
+        else throw error;
+      }
+    }
+  }
+  // The database does not know prototype_save_part yet: send everything at once, as before.
+  async function saveWhole(work) {
+    const content = cloudPatch(work, Object.keys(work.lessons));
+    for (const name of CLOUD_LISTS) content[name] = JSON.parse(work[name]);
+    revision = await rpc('prototype_save', { p_revision: revision, p_content: content });
+    savedWork = work;
+    lostSaves = [];
   }
 
   function persist() {
     if (!actor) return Promise.resolve();
     if (conflict) return Promise.reject({ code: '40001' });
     const owner = actor;
-    const workspace = me()?.role === 'teacher' ? JSON.stringify(cloudWorkspace(S)) : '';
+    const work = me()?.role === 'teacher' ? cloudSnapshot(S) : null;
     const own = JSON.stringify(personal(S, owner));
     queued++;
     const task = saving.then(async () => {
       if (owner !== actor) return;
-      if (workspace && workspace !== savedWorkspace) await saveWorkspace(workspace);
+      if (work) await saveWork(work);
       if (own !== savedPersonal) {
         await rpc('prototype_save_personal', { p_content: JSON.parse(own) });
         savedPersonal = own;
@@ -401,12 +480,14 @@ async function openCloud() {
     temporary: isTemporary,
     async resolveConflict(keepMine) {
       await saving.catch(() => {});
-      const mine = keepMine ? JSON.stringify(cloudWorkspace(S)) : '';
+      const mine = keepMine ? cloudSnapshot(S) : null;
       const state = await rpc('prototype_state');
       if (keepMine && state.teacher) {
-        revision = await rpc('prototype_save', { p_revision: state.revision, p_content: JSON.parse(mine) });
+        revision = state.revision;
+        savedWork = cloudSnapshot({ ...cloudBlank(), ...state });
+        lostSaves = [];
+        await saveWork(mine);
         conflict = false;
-        savedWorkspace = mine;
         await refresh();
         return;
       }
@@ -546,6 +627,17 @@ async function openCloud() {
       refresh().then(() => typeof render === 'function' && render()).catch(() => {});
       return at;
     },
+    // AI feedback for essays (ai.js). Sending the same id twice is safe: the server only says how that check goes.
+    async aiSend(body) {
+      const { data, error } = await client.functions.invoke('ai-essay', { body });
+      if (!error) return data;
+      let why = {}; try { why = await error.context.json(); } catch {}
+      throw Object.assign(new Error(why.message || error.message), { code: why.code, status: error.context?.status });
+    },
+    async aiLook(id) { return rpc('prototype_ai_look', { p_id: id }); },
+    async aiChecks(cid, lid, student) { return rpc('prototype_ai_checks', { p_class: cid, p_lesson: lid, p_student: student }); },
+    async aiMark(id, index, off) { return rpc('prototype_ai_mark', { p_id: id, p_index: index, p_off: off }); },
+    async aiAllowed() { return rpc('prototype_ai_allowed', {}); },
     async comment(cid, ex, student, body) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body }); },
   };
 }

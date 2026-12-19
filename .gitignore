@@ -8,3 +8,9 @@ loadtest-report-*.json
 tools/edvibe/data/*
 !tools/edvibe/data/ents.json
 !tools/edvibe/data/marathon.json
+
+# The Gemini key for the AI trial stays on this computer
+tools/ai-trial/key.txt
+
+# Supabase CLI cache
+supabase/.temp/

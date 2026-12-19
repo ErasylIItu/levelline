@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level Line: проба ИИ-фидбека</title>
+<link rel="icon" href="/level-line.svg">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/trial.css">
+</head>
+<body>
+<main class="trial">
+  <header class="trial-top">
+    <div class="logo"><img src="/level-line.svg" alt="">Проба ИИ-фидбека</div>
+    <div class="seg" role="group" aria-label="Раздел"><button type="button" data-kind="speaking">Speaking</button><button type="button" data-kind="writing">Writing</button></div>
+  </header>
+  <div id="key-note"></div>
+  <details class="card trial-set"><summary>Настройки задания</summary><form id="set" class="set-grid"></form></details>
+  <section class="card" id="task" aria-label="Задание"></section>
+  <section id="result" aria-live="polite" tabindex="-1"></section>
+</main>
+<script src="/app.js"></script>
+<script src="/lion.js"></script>
+<script>/* the first picture needs the lion */ start();</script>
+</body>
+</html>

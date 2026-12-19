@@ -1,0 +1,21 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ai-trial",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/ai-trial/server.mjs"
+      ],
+      "port": 8792
+    },
+    {
+      "name": "site-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/dev/serve.mjs"
+      ],
+      "port": 8791
+    }
+  ]
+}

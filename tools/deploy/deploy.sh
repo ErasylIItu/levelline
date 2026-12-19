@@ -18,6 +18,6 @@ npx wrangler pages deploy "$D" --project-name levelline --branch main --commit-d
 sleep 15
 echo "live tags: $(curl -s https://levelline.pages.dev/ | grep -c "v=$NEW")"
 # Right after a deploy a single file can answer 500 for a short time: run the check again before worrying.
-for f in styles.css prototype-r21/*.js; do curl -s "https://levelline.pages.dev/$f?v=$NEW" | cmp -s - "$f" || echo "differs: $f"; done
+for f in styles.css prototype-r21/*.js prototype-r21/vocab/index.json; do curl -s "https://levelline.pages.dev/$f?v=$NEW" | cmp -s - "$f" || echo "differs: $f"; done
 rm -rf "$D"
 echo "done: $NEW"

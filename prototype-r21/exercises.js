@@ -30,7 +30,8 @@ function parseGaps(text) {
   return out;
 }
 const gapsOf = text => parseGaps(text).filter(x => x.t === 'gap');
-const selOpts = raw => raw.split('/').map(s => s.trim()).filter(Boolean).map(s => ({ t: s.replace(/\*$/, '').trim(), c: /\*$/.test(s) }));
+// The star marks the right option on either side of the word: [is/are*] and [is/*are] mean the same.
+const selOpts = raw => raw.split('/').map(s => s.trim()).filter(Boolean).map(s => ({ t: s.replace(/^\*|\*$/g, '').trim(), c: /^\*|\*$/.test(s) }));
 // Two options: a third try would only be the answer itself, so two tries.
 const gapTries = raw => selOpts(raw).length === 2 ? 2 : 3;
 const selCorrect = raw => { const o = selOpts(raw); return (o.find(x => x.c) || o[0] || { t: '' }).t; };
@@ -469,7 +470,7 @@ document.addEventListener('error', e => { if (e.target.matches?.('[data-au]')) {
 T.image = {
   label: 'Картинка', icon: 'image', info: true,
   def: () => ({ url: '', caption: '' }),
-  render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(ex.data.caption || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="small muted mt-s">${esc(ex.data.caption)}</p>` : ''}</div>`,
+  render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(ex.data.caption || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="media-cap">${esc(ex.data.caption)}</p>` : ''}</div>`,
   editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(isOwnFile(ex.data.url) ? '' : ex.data.url)}" placeholder="https://…" data-keep="${isOwnFile(ex.data.url) ? '1' : ''}"><input type="hidden" name="file" value="${esc(isOwnFile(ex.data.url) ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><label class="label">Подпись</label><input class="input" name="caption" value="${esc(ex.data.caption)}"></div>`,
   read: f => ({ url: f.url.value.trim() || f.file.value, caption: f.caption.value }),
 };
@@ -499,17 +500,32 @@ T.voice = {
   def: () => ({ prompt: 'Расскажите о себе за 30 секунд.', limit: 30 }),
   render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p>${LL_CLOUD && st.ctx.mode === 'student' ? (recRestore(), '') : ''}<div class="rec${st.inter && recWaiting(st.k) && REC.k !== st.k ? ' rec-wait' : ''}">${st.inter && recWaiting(st.k) && REC.k !== st.k ? recWaitHtml(st.k) : st.d.audio && REC.k !== st.k ? `<audio controls ${mediaSrc(st.d.audio)} style="flex:1;min-width:0"></audio>` : REC.k === st.k ? `<span class="rec-dot"></span><span class="rec-live grow"><span class="rec-wave" id="rec-wave" aria-hidden="true">${'<i></i>'.repeat(REC_BARS)}</span><span class="small b rec-time"><span id="rec-t">${REC.t}</span> / ${ex.data.limit} с</span></span>` : `<span class="ibox" style="width:36px;height:36px">${I('mic')}</span><span class="grow small muted">${st.inter ? `Нажмите «Записать» и ответьте вслух. Лимит — ${ex.data.limit} с.` : 'Запись ещё не сделана'}</span>`}
     ${st.inter ? (REC.k === st.k ? `<button class="btn danger sm" data-act="rec-stop">Остановить</button>` : `<button class="btn primary sm" data-act="rec-start">${I('mic', 's16')} ${st.d.audio || recWaiting(st.k) ? 'Перезаписать' : 'Записать'}</button>`) : ''}</div>`,
-  editor: ex => `<span class="label">Что ученик должен сказать</span>${richField('prompt', ex.data.prompt, tr('Что ученик должен сказать'), 4)}<div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>`,
-  read: f => ({ prompt: f.prompt.value, limit: +f.limit.value }),
+  editor: ex => `<span class="label">Что ученик должен сказать</span>${richField('prompt', ex.data.prompt, tr('Что ученик должен сказать'), 4)}<div class="field mt"><label class="label">Лимит времени</label><select class="input" name="limit">${[15, 30, 60, 120, 300].map(s => `<option value="${s}" ${+ex.data.limit === s ? 'selected' : ''}>${s < 60 ? s + ' секунд' : s / 60 + ' мин'}</option>`).join('')}</select></div><div class="hint">Запись остановится сама, когда закончится время. Ответ вы прослушаете в уроке и оставите комментарий.</div>${aiFields(ex, 'Ученик может проверить этот ответ с ИИ, если проверка включена в настройках класса')}`,
+  read: f => ({ prompt: f.prompt.value, limit: +f.limit.value, ...aiRead(f) }),
   filled: d => !!d.audio,
 };
 
+// The fields of the AI check in the editors of essays and voice answers (ai.js).
+const aiFields = (ex, label) => `<div class="field mt"><label class="label" for="ai-focus">На что смотреть ИИ</label><input class="input" id="ai-focus" name="focus" maxlength="300" value="${esc(ex.data.focus || '')}" placeholder="Например, Present Simple и слова kind, friendly, helpful"><div class="hint">Грамматика и слова урока. Можно не заполнять.</div></div>
+    <label class="row gap-s mt" style="cursor:pointer"><input type="checkbox" class="check" name="ai" ${ex.data.noAi ? '' : 'checked'}><span>${label}</span></label>`;
+const aiRead = f => { const focus = f.focus.value.trim(); return { ...(focus ? { focus } : {}), ...(f.ai.checked ? {} : { noAi: true }) }; };
+// "32 слов, нужно 30–50": the length is only a target, nothing is blocked.
+function essayCount(limits, n) {
+  const min = +limits.minWords || 0, max = +limits.maxWords || 0;
+  return `${n} слов` + (min && max ? `, нужно ${min}–${max}` : min ? `, нужно не меньше ${min}` : max ? `, нужно не больше ${max}` : '');
+}
+const essayWords = s => (s || '').trim().split(/\s+/).filter(Boolean).length;
 T.essay = {
   label: 'Эссе', icon: 'fileText', review: true,
   def: () => ({ prompt: 'Напишите 5 предложений о своём дне.' }),
-  render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p><textarea class="input" data-essay rows="6" ${st.inter ? '' : 'disabled'} placeholder="Ваш ответ…" aria-label="Ответ">${esc(st.d.text || '')}</textarea><div class="hint" data-wc>${(st.d.text || '').trim().split(/\s+/).filter(Boolean).length} слов</div>`,
-  editor: ex => `<span class="label">Задание</span>${richField('prompt', ex.data.prompt, tr('Задание'), 4)}<div class="hint">Эссе не проверяется автоматически: вы прочитаете ответ в уроке и оставите комментарий.</div>`,
-  read: f => ({ prompt: f.prompt.value }),
+  render: (ex, st) => `<p class="mb">${richText(ex.data.prompt, linkText)}</p><textarea class="input" data-essay rows="6" ${st.inter ? '' : 'disabled'} placeholder="${esc(tr('Ваш ответ…'))}" aria-label="Ответ">${esc(st.d.text || '')}</textarea><div class="hint" data-wc>${essayCount(ex.data, essayWords(st.d.text))}</div>`,
+  editor: ex => `<span class="label">Задание</span>${richField('prompt', ex.data.prompt, tr('Задание'), 4)}<div class="hint">Оценку за эссе ставите вы: прочитаете ответ в уроке и оставите комментарий.</div>
+    <div class="row wrap gap-l mt" style="align-items:flex-end"><div class="field" style="margin:0"><label class="label" for="es-min">Слов от</label><input class="input" id="es-min" name="minWords" type="number" min="0" max="2000" value="${+ex.data.minWords || ''}" style="width:110px"></div><div class="field" style="margin:0"><label class="label" for="es-max">Слов до</label><input class="input" id="es-max" name="maxWords" type="number" min="0" max="2000" value="${+ex.data.maxWords || ''}" style="width:110px"></div></div>
+    ${aiFields(ex, 'Ученик может проверить это эссе с ИИ, если проверка включена в настройках класса')}`,
+  read: f => {
+    const n = el => Math.min(2000, Math.max(0, Math.round(+el.value) || 0)), min = n(f.minWords), max = n(f.maxWords);
+    return { prompt: f.prompt.value, ...(min ? { minWords: min } : {}), ...(max ? { maxWords: Math.max(min, max) } : {}), ...aiRead(f) };
+  },
   filled: d => !!(d.text || '').trim(),
 };
 
@@ -666,7 +682,7 @@ function renderEx(ex, ctx, num) {
   const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
   if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
   if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = `<span class="badge indigo">${I('check')} Отправлено учителю</span>`;
-  return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
+  return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${ex.type === 'essay' || ex.type === 'voice' ? aiBlock(ex, st) : ''}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
 }
 const TEST_SOL = {}, TEST_SOL_ASKED = new Set();
 function testSolLoad(k, ex, ctx) {
@@ -1055,8 +1071,10 @@ document.addEventListener('change', event => {
    A short press without moving stays a click: select the word, then tap a gap. */
 let dgDrag = null, dgClickBlockUntil = 0;
 /* In a lesson on a phone the words stay on the screen (styles.css). When they take more than three lines they become a strip that is swiped sideways. */
-const phoneLesson = matchMedia('(max-width:960px)'), bankScroll = {};
+const phoneLesson = matchMedia('(max-width:960px)'), bankScroll = {}, bankTop = {};
 function fitBanks() {
+  // On a computer a long list keeps its place when the task is drawn again after an answer.
+  if (!phoneLesson.matches) for (const bank of $$('.lesson-wrap .ex .bank:not([data-fit])')) { bank.dataset.fit = ''; bank.scrollTop = bankTop[kOf(bank)] || 0; }
   if (!phoneLesson.matches || !document.body.classList.contains('in-lesson')) return;
   for (const bank of $$('.in-lesson .ex .bank:is(.drag-bank,.col-bank):not(.strip)')) {
     if (bank.scrollHeight <= 170) continue;
@@ -1065,7 +1083,11 @@ function fitBanks() {
 }
 new MutationObserver(fitBanks).observe(document.documentElement, { childList: true, subtree: true });
 window.addEventListener('resize', () => { $$('.bank.strip').forEach(bank => bank.classList.remove('strip')); fitBanks(); });
-document.addEventListener('scroll', event => { if (event.target.classList?.contains('strip')) bankScroll[kOf(event.target)] = event.target.scrollLeft; }, true);
+document.addEventListener('scroll', event => {
+  const list = event.target.classList;
+  if (list?.contains('strip')) bankScroll[kOf(event.target)] = event.target.scrollLeft;
+  else if (list?.contains('bank')) bankTop[kOf(event.target)] = event.target.scrollTop;
+}, true);
 // A finger that moves sideways over the strip looks for a word; one that moves down takes it.
 const stripSwipe = (el, event, from) => event.pointerType !== 'mouse' && !!el.closest('.bank.strip') && Math.abs(event.clientX - from.x) > Math.abs(event.clientY - from.y);
 document.addEventListener('click', event => {
@@ -1452,7 +1474,7 @@ function exInput(e) {
     el.size = gapWidth(null, el.value);
     if (el.classList.contains('bad')) { el.classList.remove('bad'); if (GTF[k]?.g === Number(el.dataset.gi)) delete GTF[k]; }
   }
-  else if (el.dataset.essay != null) { DR[k].text = el.value; const wc = el.parentElement.querySelector('[data-wc]'); if (wc) wc.textContent = el.value.trim().split(/\s+/).filter(Boolean).length + ' слов'; }
+  else if (el.dataset.essay != null) { DR[k].text = el.value; const wc = el.parentElement.querySelector('[data-wc]'); if (wc) wc.textContent = essayCount(REG[k]?.ex.data || {}, essayWords(el.value)); aiTyped(k); }
   else return;
   draftsSave();
 }
