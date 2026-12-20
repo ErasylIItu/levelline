@@ -33,6 +33,14 @@
       ],
       "env": { "PORT": "8794" },
       "port": 8794
+    },
+    {
+      "name": "voice-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/voice-test/serve.mjs"
+      ],
+      "port": 8795
     }
   ]
 }

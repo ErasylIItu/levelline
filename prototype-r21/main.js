@@ -9,12 +9,12 @@ function route() {
   return { parts: p.split('/').filter(Boolean), q, path: p };
 }
 const NAV = {
-  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Курсы', 't/class|t/course|t/view'], ['#/t/students', 'users', 'Студенты', 't/students'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], ['#/t/team', 'key', 'Команда', 't/team'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
+  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Курсы', 't/class|t/course|t/view'], ['#/t/students', 'users', 'Студенты', 't/students'], ['#/t/review', 'listChecks', 'Проверка', 't/review'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], ['#/t/team', 'key', 'Команда', 't/team'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
   student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson'], ['#/s/path', 'map', 'Мой путь', 's/path', 'Путь'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
 // A curator has the same pages without editing (see CURATOR_PAGES).
 NAV.curator = NAV.teacher.filter(n => n[0] !== '#/t/team').map(n => n[0] === '#/t/classes' ? [n[0], n[1], 'Мои группы', n[3], 'Группы'] : n);
-const CURATOR_PAGES = ['home', 'classes', 'class', 'students', 'materials', 'material', 'lesson', 'view', 'rating', 'messages'];
+const CURATOR_PAGES = ['home', 'classes', 'class', 'students', 'review', 'materials', 'material', 'lesson', 'view', 'rating', 'messages'];
 // Bottom bar on phones: five items, the rest stay in the side menu (a student's profile also opens from the picture at the top).
 const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/messages', '#/settings'], student: ['#/s/home', '#/s/path', '#/s/words', '#/s/games', '#/s/rating'] };
 BOTTOM.curator = BOTTOM.teacher;
@@ -68,6 +68,12 @@ function shell(content, opts = {}) {
 const AUI = { role: 'student', loginRole: 'student' };
 let verificationEmail = '';
 let verificationRole = null;
+// Shown once after this device was logged out by a third sign-in (cloud.js, two devices at most).
+let KICKED = null;   // null: not read yet; cleared by the next good sign-in (cloud.js)
+function kickedNote() {
+  if (KICKED === null) { KICKED = false; try { KICKED = sessionStorage.getItem('levelline:kicked') === '1'; sessionStorage.removeItem('levelline:kicked'); } catch {} }
+  return KICKED ? `<div class="cab-warn small mt">${I('alert', 's16')} Вы вошли на другом устройстве, поэтому здесь произошёл выход. Можно войти снова.</div>` : '';
+}
 function authRolePicker(mode) {
   const key = mode === 'login' ? 'loginRole' : 'role';
   const items = [
@@ -102,7 +108,7 @@ function viewAuth(mode) {
       <ul class="auth-feats"><li><span>${I('video', 's18')}</span>Онлайн-уроки</li><li><span>${I('headphones', 's18')}</span>Практика и поддержка</li><li><span>${I('cal', 's18')}</span>Удобный формат</li></ul>
     </div></div>`;
   const form = mode === 'login'
-    ? `<div class="auth-box auth-login"><h1>Вход</h1><p class="muted mt-s">Войдите в аккаунт и продолжайте учиться!</p>${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">${I('mail', 's16')}Электронная почта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" placeholder="Введите e-mail" required autofocus></div><div class="field"><label class="label" for="lf-p">${I('lock', 's16')}Пароль</label><div class="pass-wrap"><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" placeholder="Введите пароль" required><button type="button" class="pass-eye" data-act="pass-eye" aria-label="Показать пароль" aria-pressed="false">${I('eyeoff', 's20')}</button></div><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block auth-go">Войти ${I('arrowr', 's18')}</button></form>
+    ? `<div class="auth-box auth-login"><h1>Вход</h1><p class="muted mt-s">Войдите в аккаунт и продолжайте учиться!</p>${kickedNote()}${LL_CLOUD ? authRolePicker('login') : ''}<form id="lf" class="mt-l" novalidate><div class="field"><label class="label" for="lf-e">${I('mail', 's16')}Электронная почта</label><input class="input" id="lf-e" name="email" type="email" autocomplete="username" placeholder="Введите e-mail" required autofocus></div><div class="field"><label class="label" for="lf-p">${I('lock', 's16')}Пароль</label><div class="pass-wrap"><input class="input" id="lf-p" name="pass" type="password" autocomplete="current-password" placeholder="Введите пароль" required><button type="button" class="pass-eye" data-act="pass-eye" aria-label="Показать пароль" aria-pressed="false">${I('eyeoff', 's20')}</button></div><div class="hint" id="lf-err" role="alert" style="color:var(--bad)"></div></div><button class="btn primary block auth-go">Войти ${I('arrowr', 's18')}</button></form>
       <p class="center mt small muted">Нет аккаунта? <a class="b" style="color:var(--brand-ink)" href="#/register">Зарегистрироваться</a></p>
       ${LL_CLOUD ? '<p class="center mt small"><a href="#/recover">Забыли пароль?</a></p>' : `<div class="divider-t">Демо-аккаунты</div><div class="demo"><button class="btn" data-act="demo" data-e="teacher@levelline.test">${I('key', 's16')} Админ</button><button class="btn" data-act="demo" data-e="student@levelline.test">${I('user', 's16')} Студент</button></div><p class="hint center">Пароль демо-аккаунтов — demo123. Откройте админа и студента в двух вкладках: изменения видны сразу.</p>`}</div>`
     : mode === 'verify'
@@ -358,7 +364,7 @@ function render() {
     const door = localStorage.getItem(OWNER_FLAG) === '1';
     if (!u && !(door && ['login', 'recover', 'verify'].includes(p[0])) && !cloudRecovery) { document.title = 'Level Line'; app.innerHTML = viewClosed(false); return; }
   }
-  if (LL_CLOUD && Cloud?.takeSessionEnded?.()) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
+  if (LL_CLOUD && Cloud?.takeSessionEnded?.() && !(KICKED || (() => { try { return sessionStorage.getItem('levelline:kicked') === '1'; } catch { return false; } })())) toast('Сессия закончилась или аккаунт удалён. Войдите снова.', 'err');
   if (cloudRecovery) { app.innerHTML = viewAuth('new-password'); authAfter(); mountFlags(); mountSnow(); return; }
   const prefLang = u && S?.prefs?.[u.id]?.lang;
   if (prefLang && prefLang !== LANG && Object.hasOwn(LANGS, prefLang) && !sessionStorage.getItem('levelline:lang-sync')) { sessionStorage.setItem('levelline:lang-sync', '1'); setLang(prefLang); return; }
@@ -382,7 +388,8 @@ function render() {
   else if (p[0] === 't' && p[1] === 'course') { html = viewCourse(p[2], r.q); after = classAfter; title = course(p[2])?.title; }
   else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = S.classes.find(c => c.id === p[2])?.title; }
   else if (k === 't/team') { html = viewTeam(); title = 'Команда'; }
-  else if (k === 't/students') { html = viewStudents(); title = 'Студенты'; }
+  else if (k === 't/students') { html = viewStudentsCab(r.q); after = studentsCabAfter; title = 'Студенты'; }
+  else if (k === 't/review') { html = viewReview(r.q); title = 'Проверка заданий'; }
   else if (k === 't/materials') { html = viewMaterials(); title = 'Материалы'; }
   else if (p[0] === 't' && p[1] === 'material') { html = viewMaterial(p[2]); title = matOf(p[2])?.title; }
   else if (p[0] === 't' && p[1] === 'lesson') { html = viewLessonEditor(p[2], r.q); wide = true; title = lessonOf(p[2])?.title; }
@@ -394,6 +401,7 @@ function render() {
   else if (k === 's/messages') { html = viewSMessages(); after = messagesAfter; title = 'Сообщения'; }
   else if (k === 's/materials') { html = viewSMaterials(r.q); title = 'Материалы'; }
   else if (k === 's/home') { html = viewSHome(); title = 'Главная'; }
+  else if (p[0] === 's' && p[1] === 'lesson' && courseClosed(u)) { html = viewCourseClosed(); title = 'Урок'; }
   else if (p[0] === 's' && p[1] === 'lesson') { html = viewSLesson(p[2], p[3], r.q); wide = true; title = lessonOf(p[3])?.title; }
   else if (p[0] === 's' && p[1] === 'path') { html = viewSPath(p[2]); after = pathAfter; title = 'Мой путь'; }
   else if (p[0] === 's' && p[1] === 'words' && p[2]) { html = viewWord(p[2]); after = () => wordAfter(p[2]); title = 'Словарь'; }
@@ -508,7 +516,7 @@ const MAINACT = {
   'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-группы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 
-const ACTS = [EXACT, EXTRAACT, ROLEACT, GAMEACT, TRACT, WORDACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, REVACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, ROLEACT, GAMEACT, TRACT, WORDACT, REPACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, REVACT, CABACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;

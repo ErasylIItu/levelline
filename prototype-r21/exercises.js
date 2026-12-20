@@ -529,6 +529,17 @@ T.essay = {
   filled: d => !!(d.text || '').trim(),
 };
 
+/* No copy-paste in an essay (client's wish 2026-12-21): a student writes the text by hand.
+   Paste, drag-and-drop and the phone keyboard's paste are stopped. Browser-side only: it stops an ordinary student,
+   not someone who changes the page. Curators and admins may paste (they never write essays here anyway). */
+function essayNoPaste(e) {
+  const box = e.target?.closest?.('textarea[data-essay]');
+  if (!box || me()?.role !== 'student') return;
+  if (e.type === 'beforeinput' && !/^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(e.inputType || '')) return;
+  e.preventDefault();
+  toast('В эссе нельзя вставлять текст: напишите ответ сами');
+}
+for (const type of ['paste', 'drop', 'beforeinput']) document.addEventListener(type, essayNoPaste, true);
 T.photo = {
   label: 'Фотоответ', icon: 'camera', review: true,
   def: () => ({ prompt: 'Выполните задание в тетради и прикрепите фото.' }),
@@ -604,7 +615,8 @@ function draftsForget(id) {
 function exState(ex, ctx) {
   const t = T[ex.type], k = exKey(ex, ctx), A = getA(k, ctx);
   const d = draftFor(ex, k, A);
-  const locked = ctx.mode === 'view' || ctx.finished;
+  const redo = !!A?.redo && ctx.mode === 'student';   // returned for rework: open again, even in a finished lesson
+  const locked = ctx.mode === 'view' || ctx.finished && !redo;
   let res = null, inter = !locked, reveal = !!ctx.showAns;
   if (t.auto && A) { res = A.items; inter = false; if (ctx.mode !== 'view' && !A.ok && !ctx.noReveal) reveal = true; }
   if (A?.partial) { res = null; reveal = false; inter = true; }  // drag words: still being placed
@@ -614,7 +626,7 @@ function exState(ex, ctx) {
     lock = A.items; res = A.items.map((x, i) => x ? true : retryPart(ex, d, i) === retryPart(ex, A.v, i) ? false : null);
   } else if (Array.isArray(A?.shown) && !A.partial) { shown = A.shown; reveal = false; }
   // An answer the AI check sent stays open: the student may fix it and check again (ai.js).
-  if (t.review && A?.review && !EDITING[k] && !(A.ai && ctx.mode === 'student')) inter = false;
+  if (t.review && A?.review && !EDITING[k] && !(A.ai && ctx.mode === 'student') && !redo) inter = false;
   if (locked) inter = false;
   const f = finalOf(ex, ctx);
   if (f && ctx.mode === 'student') {
@@ -629,8 +641,13 @@ function commentBlock(ex, st) {
   const c = S.comments?.[st.k];
   if (st.ctx.canComment) {
     if (!st.A) return '';
+    if (t.review) {
+      const redo = st.A.redo, mine = c && c.at >= st.A.at;
+      return `<div class="cm-box"><div class="row wrap gap-s mb-s"><label class="label row gap-s grow" style="margin:0">${I('msg', 's16')} Проверка задания</label>${st.A.n > 1 ? `<span class="badge">Попытка ${st.A.n}</span><button class="btn xs ghost" data-act="cm-hist">История</button>` : ''}${redo ? '<span class="badge bad">На доработке</span>' : mine && c.verdict === 'ok' ? '<span class="badge ok">Принято</span>' : !mine ? dueBadge(workHours(st.A.at)) : ''}</div><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(mine ? c.text || '' : '')}</textarea>${markPicker(mine ? c : null)}<div class="row wrap mt-s gap-s"><button class="btn sm primary" data-act="cm-ok">${I('check', 's16')} Принять</button><button class="btn sm" data-act="cm-redo">${I('refresh', 's16')} На доработку</button><button class="btn sm ghost" data-act="cm-next">Принять и следующее ${I('right', 's16')}</button>${mine ? `<span class="xs muted">${I('check', 's16')} ${ago(c.at)}</span>` : ''}</div></div>`;
+    }
     return `<div class="cm-box"><label class="label row gap-s">${I('msg', 's16')} Отзыв студенту</label><textarea class="input" rows="2" data-cm-input placeholder="Что получилось, что исправить">${esc(c?.text || '')}</textarea>${markPicker(c)}<div class="row wrap mt-s"><button class="btn sm primary" data-act="cm-save">${c ? 'Обновить' : 'Отправить'}</button>${c ? `<span class="xs muted">${I('check', 's16')} отправлен ${ago(c.at)}</span><button class="btn xs ghost" data-act="cm-del">Удалить</button>` : t.review ? '<span class="xs muted">Студент увидит комментарий под своим ответом</span>' : ''}</div></div>`;
   }
+  if (c && st.ctx.mode !== 'preview' && st.A?.redo && c.verdict === 'redo') { const by = userById(c.by); return `<div class="t-comment redo">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Куратор')} <span class="badge bad">Вернул на доработку</span> <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${markBadge(c)}${c.text ? txt(c.text) : ''}<div class="xs muted mt-s">Исправьте ответ и отправьте его снова.</div></div></div>`; }
   if (c && st.ctx.mode !== 'preview') { const by = userById(c.by); return `<div class="t-comment">${avatar(by, 'sm')}<div class="grow"><div class="who">${esc(by?.name || 'Учитель')} <span class="xs muted" style="font-weight:500">· ${ago(c.at)}</span></div>${markBadge(c)}${c.text ? txt(c.text) : ''}</div></div>`; }
   return '';
 }
@@ -681,7 +698,8 @@ function renderEx(ex, ctx, num) {
   if ((t.instant && A?.gaps || Array.isArray(A?.shown)) && A && !A.partial && !A.ok && Array.isArray(A.items)) foot = `<span class="small muted">Верно ${A.items.filter(Boolean).length} из ${A.items.length}${shownCount ? ` · ${plural(shownCount, 'показан', 'показано', 'показано')} ${shownCount} ${plural(shownCount, 'ответ', 'ответа', 'ответов')}` : ''}${ctx.mode === 'student' ? ' · отправлено куратору' : ''}</span>`;
   const note = ctx.teacher && ex.note ? `<div class="ex-note">${I('pin', 's16')}<div><b>Заметка для учителя.</b> ${txt(ex.note)}</div></div>` : '';
   if (ctx.finished && !A && graded(ex) && !st.final?.retake) foot = '<span class="badge">Пропущено</span>';
-  if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = A.ai && !ctx.finished
+  if (t.review && A?.redo && ctx.mode === 'student') foot = `<button class="btn primary sm" data-act="ex-send">${I('send', 's16')} Отправить исправленный ответ</button><span class="xs muted">Попытка ${(A.n || 1) + 1}. Куратор проверит заново за 48 часов.</span>`;
+  else if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = A.ai && !ctx.finished
     ? `<span class="badge indigo">${I('check')} Отправлено куратору</span><span class="xs muted">Ответ ушёл вместе с проверкой ИИ. Исправленный ответ можно проверить ещё раз или отправить кнопкой.</span><button class="btn sm" data-act="ex-send">${I('send', 's16')} Отправить куратору</button>`
     : `<span class="badge indigo">${I('check')} Отправлено куратору</span>`;
   return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${ex.type === 'essay' || ex.type === 'voice' ? aiBlock(ex, st) : ''}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
@@ -706,7 +724,8 @@ async function sendCloudExercise(k, payload) {
   const { ex, ctx } = REG[k];
   const lid = lessonLoc(ex.id)?.lid;
   const first = !S.answers[k];
-  if (!lid || cloudSubmitting.has(k) || ctx.finished || (S.answers[k] && !S.answers[k].ai)) return;
+  const redo = !!S.answers[k]?.redo;
+  if (!lid || cloudSubmitting.has(k) || ctx.finished && !redo || (S.answers[k] && !S.answers[k].ai && !redo)) return;
   cloudSubmitting.add(k);
   const button = document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ex-foot button`);
   if (button) button.disabled = true;
@@ -717,7 +736,8 @@ async function sendCloudExercise(k, payload) {
     delete DR[k];
     delete EDITING[k];
     refreshEx(k); afterAnswer(ctx);
-    if (first && T[ex.type]?.review) aiTold(ctx, ex, lid);
+    if ((first || redo) && T[ex.type]?.review) aiTold(ctx, ex, lid);
+    if (redo) delete S.comments[k];
     toast('Ответ отправлен куратору', 'ok');
   } catch (error) { toast(cloudError(error), 'err'); }
   finally { if (button) button.disabled = false; cloudSubmitting.delete(k); }
@@ -1336,7 +1356,7 @@ const EXACT = {
     if (LL_CLOUD && recWaiting(k)) { recSend(k).then(sent => { if (sent && REG[k]?.ctx.mode === 'student' && (!S.answers[k] || S.answers[k].ai)) sendCloudExercise(k, DR[k]); }); return; }
     if (!T[ex.type].filled(d)) { toast('Сначала выполните задание'); return; }
     if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, d);
-    setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), review: true, at: Date.now() }); delete EDITING[k];
+    const was = S.answers[k]; setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), review: true, at: Date.now(), ...(was?.redo ? { n: (was.n || 1) + 1 } : {}) }); if (was?.redo) delete S.comments[k]; delete EDITING[k];
     if (ctx.mode === 'student') { const c = cls_(ctx.cid); notify(c?.teacherId, `${me().name} ответил(а) на «${ex.title || T[ex.type].label}»`, '#/t/home?tab=answers'); save(); }
     refreshEx(k); afterAnswer(ctx); toast('Ответ отправлен куратору', 'ok');
   },

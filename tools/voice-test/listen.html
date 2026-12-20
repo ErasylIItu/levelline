@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Проба озвучки ElevenLabs</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 24px auto; max-width: 860px; color: #1d2433; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sum { color: #5b6475; margin-bottom: 16px; }
+  .bar { position: sticky; top: 0; background: #fff; padding: 10px 0; border-bottom: 1px solid #e3e6ec; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; z-index: 1; }
+  button { font: inherit; border: 1px solid #cfd5df; background: #fff; border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  button.on { background: #1d2433; color: #fff; border-color: #1d2433; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  td { padding: 6px 8px; border-bottom: 1px solid #eef0f4; vertical-align: middle; }
+  td.w { font-weight: 600; font-size: 17px; }
+  .tag { font-size: 12px; color: #5b6475; }
+  tr.bad td { background: #fff1f0; }
+  .play { width: 38px; }
+  .na { color: #aab; font-size: 12px; }
+  textarea { width: 100%; height: 90px; margin-top: 12px; font: 13px monospace; }
+</style>
+</head>
+<body>
+<h1>Проба озвучки ElevenLabs: 200 английских слов</h1>
+<div class="sum">Голос Sarah (американский). Нажмите ▶, чтобы послушать; если слово звучит неправильно, нажмите «плохо». Отметки сохраняются в этом браузере.</div>
+<div class="bar">
+  <span>Показать:</span>
+  <button data-f="all" class="on">все</button>
+  <button data-f="hard">трудные</button>
+  <button data-f="two-ways">читаются по-разному</button>
+  <button data-f="ordinary">обычные</button>
+  <button data-f="phrase">фразы</button>
+  <button data-f="flash">сравнение с Flash</button>
+  <span style="margin-left:auto" id="count"></span>
+  <button id="export">Список плохих</button>
+</div>
+<table id="t"></table>
+<textarea id="out" placeholder="Здесь появится список плохих слов — его можно скопировать и прислать в чат" hidden></textarea>
+<script src="out/list.js"></script>
+<script>
+const words = window.VOICE_WORDS || [];
+const bad = new Set(JSON.parse(localStorage.getItem('voiceBad') || '[]'));
+const flashIds = new Set(words.slice(0, 20).map(w => w.id));
+const groupName = { hard: 'трудное', 'two-ways': 'читается по-разному', ordinary: 'обычное', phrase: 'фраза', phrasal_verb: 'фразовый глагол' };
+let filter = 'all';
+const audio = new Audio();
+const play = src => { audio.src = src; audio.play(); };
+
+function render() {
+  const t = document.getElementById('t');
+  t.innerHTML = '';
+  const list = words.filter(w => filter === 'all' || (filter === 'phrase' ? (w.group === 'phrase' || w.group === 'phrasal_verb') : filter === 'flash' ? flashIds.has(w.id) : w.group === filter));
+  for (const w of list) {
+    const tr = document.createElement('tr');
+    if (bad.has(w.id)) tr.className = 'bad';
+    const flash = filter === 'flash' ? `<td class="play"><button title="Flash" data-src="out/eleven_flash_v2_5/${w.id}.mp3">▶F</button></td>` : '';
+    tr.innerHTML = `<td class="play"><button data-src="out/eleven_multilingual_v2/${w.id}.mp3">▶</button></td>${flash}
+      <td class="w">${w.en}</td><td class="tag">${w.level} · ${groupName[w.group] || w.group}</td>
+      <td><button class="mark">${bad.has(w.id) ? 'плохо ✓' : 'плохо'}</button></td>`;
+    tr.querySelectorAll('[data-src]').forEach(b => b.onclick = () => play(b.dataset.src));
+    tr.querySelector('.mark').onclick = () => {
+      bad.has(w.id) ? bad.delete(w.id) : bad.add(w.id);
+      localStorage.setItem('voiceBad', JSON.stringify([...bad]));
+      render();
+    };
+    t.appendChild(tr);
+  }
+  document.getElementById('count').textContent = `плохих: ${bad.size} из ${words.length} (${Math.round(bad.size / Math.max(words.length, 1) * 100)}%)`;
+}
+document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+  filter = b.dataset.f;
+  document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
+  render();
+});
+document.getElementById('export').onclick = () => {
+  const o = document.getElementById('out');
+  o.hidden = false;
+  o.value = words.filter(w => bad.has(w.id)).map(w => w.en).join(', ') || 'Пока ничего не отмечено';
+  o.select();
+};
+if (!words.length) document.body.insertAdjacentHTML('beforeend', '<p class="na">Нет out/list.js — сначала запустите generate.mjs run</p>');
+render();
+</script>
+</body>
+</html>

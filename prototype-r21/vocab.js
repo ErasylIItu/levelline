@@ -99,7 +99,7 @@ const VT = { kk: { fresh: 'жаңа', n: 'қайталау', ok: 'дұрыс', t
 const lvBadge = l => `<span class="lv lv-${l}" translate="no">${l}</span>`;
 const ownedSet = () => new Set(myWords().map(w => norm(w.term)));
 const addBtn = (b, owned) => owned.has(norm(b.en)) ? `<span class="owned" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>`
-  : `<button type="button" class="btn soft sm addb" data-act="v-add" data-id="${b.id}" aria-label="Добавить ${esc(b.en)}">${I('plus', 's16')}<span>Добавить</span></button>`;
+  : `<span class="row addbs"><button type="button" class="btn soft sm addb" data-act="v-add" data-id="${b.id}" aria-label="Учить ${esc(b.en)}">${I('plus', 's16')}<span>Учить</span></button><button type="button" class="btn ghost sm knowb" data-act="v-known" data-id="${b.id}" aria-label="Я знаю ${esc(b.en)}" title="Слово попадёт в словарь как выученное, проверим через 60 дней">${I('check', 's16')}<span>Знаю</span></button></span>`;
 const baseHead = b => `<span class="wr-en"><b lang="en">${esc(b.en)}</b>${lvBadge(b.level)}<i translate="no">${esc(b.pos)}</i></span><span class="kz" translate="no" lang="kk">${esc(b.kz)}</span>`;
 /* A word in a list: a press opens its meaning right under it (one word at a time), no other page needed.
    key says which list it is: «s:» suggestions, «c:» catalogue, «m:» the student's own words. */
@@ -151,6 +151,7 @@ function viewCatalogue() {
   const l = catLevel(), n = {};
   for (const w of VB.words || []) n[w.level] = (n[w.level] || 0) + 1;
   return `<div class="lvls" role="group" aria-label="Уровень">${VLEVELS.map(x => `<button type="button" class="lvb ${x === l && WUI.cq.trim().length < 2 ? 'on' : ''}" data-act="v-lvl" data-l="${x}" aria-pressed="${x === l}"><b translate="no">${x}</b><span>${n[x] ? `${n[x]} ${plural(n[x], 'слово', 'слова', 'слов')}` : '…'}</span></button>`).join('')}</div>
+    <button class="learn-banner mb" data-act="srt-open"><div class="ibox lg" style="background:var(--surface)">${I('cards', 's24')}</div><div class="grow"><div class="b">Разобрать слова уровня ${l}</div><div class="small muted">Свайп вправо — «Знаю», влево — «Учить»</div></div>${I('right')}</button>
     <div class="search mb">${I('search')}<input class="input" id="vb-q" type="search" autocomplete="off" placeholder="Искать на английском или казахском" value="${esc(WUI.cq)}" aria-label="Поиск по базе слов"></div><div id="vb-cat">${catHtml()}</div>`;
 }
 
@@ -164,7 +165,7 @@ const pillList = (title, list, self) => list.length ? `<div class="ct">${title}<
 const exampleHtml = ([en, kz, ru]) => `<div class="ct">Пример</div><div class="ex-en"><p lang="en">${esc(en)}</p><button type="button" class="btn icon sm ghost" data-act="say" data-t="${esc(en)}" aria-label="Прослушать пример" title="Прослушать">${I('vol')}</button></div><p class="ex-kz" translate="no" lang="kk">${esc(kz)}</p>${ru ? `<p class="ex-ru" translate="no" lang="ru">${esc(ru)}</p>` : ''}`;
 const exampleLost = '<div class="vb-note"><span>Пример не загрузился.</span><button type="button" class="btn sm" data-act="v-retry">Попробовать снова</button></div>';
 const trLine = (code, text, cls) => text ? `<div class="tl ${cls}"><span translate="no">${code}</span><div translate="no">${esc(text)}</div></div>` : '';
-const progressHtml = w => `<div class="pr"><div><b>${w.n || 0}</b><span translate="no">${VT.n}</span></div><div><b>${w.n ? Math.round((w.ok || 0) / w.n * 100) : 0}%</b><span translate="no">${VT.ok}</span></div><div><b translate="no">${wordFix(w).s >= LEARNED ? VT.done : w.due <= today() ? VT.today : w.due.split('-').slice(1).reverse().join('.')}</b><span>следующее повторение</span></div></div>`;
+const progressHtml = w => `<div class="pr"><div><b>${w.n || 0}</b><span translate="no">${VT.n}</span></div><div><b>${w.n ? Math.round((w.ok || 0) / w.n * 100) : 0}%</b><span translate="no">${VT.ok}</span></div><div><b translate="no">${wordFix(w).known ? VT.done : w.due <= today() ? VT.today : w.due.split('-').slice(1).reverse().join('.')}</b><span>следующее повторение</span></div></div>`;
 function detailsHtml(b) {
   const d = vbDetails(b.id);
   if (!d) return { ex: `<div class="card"><div class="ct">Пример</div><div id="vb-wait">${vbWait()}</div></div>`, more: '' };
@@ -204,7 +205,7 @@ function viewWord(key) {
   const lines = b ? own + trLine('KZ', b.kz, 'kz1') + trLine('RU', b.ru, 'ru1') : trLine(isKk(main) ? 'KZ' : 'RU', main || '—', 'kz1');
   return `<div class="wh"><a class="btn icon ghost" href="#/s/words" aria-label="Назад" title="Назад">${I('left', 's24')}</a><h1 lang="en">${esc(term)}</h1><button type="button" class="btn icon soft" data-act="say" data-t="${esc(term)}" aria-label="Прослушать" title="Прослушать">${I('vol', 's20')}</button><span class="grow"></span>
     ${mine ? `<button type="button" class="btn icon ghost" data-act="w-edit" data-id="${mine.id}" aria-label="Изменить" title="Изменить">${I('edit')}</button><span class="owned big" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>` : `<button type="button" class="btn primary" data-act="v-add" data-id="${b.id}">${I('plus', 's16')} Добавить</button>`}</div>
-  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && !wordFix(mine).s && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}</div>${d.ex}</div>
+  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && isNew(mine) && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}</div>${d.ex}</div>
   <div>${d.more}${mine ? `<div class="card"><div class="ct">Прогресс</div>${progressHtml(mine)}</div>` : ''}</div></div>`;
 }
 function wordAfter(key) {
@@ -237,6 +238,8 @@ function flipExample(term) {
 
 const VOCACT = {
   'v-add': el => { const b = VB.byId.get(+el.dataset.id); if (!b) return; addWord(me().id, b.en, b.kz); render(); },
+  // «Я знаю»: the word goes to the dictionary as learned and is checked once after 60 days.
+  'v-known': el => { const b = VB.byId.get(+el.dataset.id); if (!b) return; const w = addWord(me().id, b.en, b.kz, null, '', true); if (w) { wordKnown(w); save(); toast('Отмечено «Знаю». Проверим через 60 дней', 'ok'); } render(); },
   'v-own': () => { WUI.ownForm = true; drawSuggest(); $('#own-tr')?.focus(); },
   'v-lvl': el => { (S.prefs[me().id] ||= { modes: ['quiz'], per: 10, tv: 1 }).vlvl = el.dataset.l; WUI.cq = ''; WUI.show = 30; save(); render(); },
   'v-more': () => { WUI.show += 30; $('#vb-cat').innerHTML = catHtml(); },

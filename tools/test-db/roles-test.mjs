@@ -61,6 +61,73 @@ check('the curator sees the rating', (await call(who(CUR), 'prototype_class_rati
 const v = await version(CUR); await call(who(S2), 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_4', p_value: { o: {} } }).catch(() => call(who(S2), 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_8', p_value: { text: 'A new text of five words.' } }));
 check('the curator learns about a new answer', await version(CUR) !== v);
 
+// --- the curator cabinet: rework, attempts, study dates (20261221000100_curator_cabinet.sql)
+{
+  const answerOf = async (n, ex) => (await db.query(`select answer, comment from pilot_private.prototype_responses where student_id = '${id(n)}' and exercise_id = '${ex}'`)).rows[0];
+  await refused('rework needs a text', CUR, 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1), p_text: '', p_verdict: 'redo' }, '22023');
+  await refused('a verdict is ok or redo', CUR, 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1), p_text: 'x', p_verdict: 'maybe' }, '22023');
+  await refused('another curator cannot return it', CUR2, 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1), p_text: 'x', p_verdict: 'redo' });
+  const first = await answerOf(S1, 'ex1_8');
+  const back = await call(who(CUR), 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1), p_text: 'Исправьте время глаголов', p_mark: 3, p_verdict: 'redo' });
+  const returned = await answerOf(S1, 'ex1_8');
+  check('«На доработку»: the answer is returned, the comment has the verdict', back.verdict === 'redo' && returned.answer.redo === true && returned.comment.verdict === 'redo');
+  const hist = await call(who(CUR), 'prototype_attempts', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1) });
+  check('the first attempt is kept with its comment and mark', hist.length === 1 && hist[0].n === 1 && hist[0].comment.mark === 3 && text(hist[0].answer.v) === text(first.answer.v));
+  check('the student sees their own attempts, a neighbour does not', (await call(who(S1), 'prototype_attempts', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1) })).length === 1);
+  await refused('a neighbour cannot read the attempts', S2, 'prototype_attempts', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1) });
+  const vc = await version(CUR);
+  const again = await call(who(S1), 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_8', p_value: { ...first.answer.v, text: 'I went to school and I liked it.' } });
+  const now2 = await answerOf(S1, 'ex1_8');
+  check('the student sends it again: attempt 2, waits for a new review', again.n === 2 && again.review === true && !now2.answer.redo && now2.comment === null);
+  check('the curator learns about the new attempt', await version(CUR) !== vc);
+  const same = await call(who(S1), 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_8', p_value: { text: 'Third try is not allowed.' } });
+  check('without a new return the answer cannot be changed', same.n === 2 && same.v.text === 'I went to school and I liked it.');
+  const ok = await call(who(CUR), 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(S1), p_text: 'Теперь верно', p_mark: 5, p_verdict: 'ok' });
+  check('«Принять»: accepted with a mark', ok.verdict === 'ok' && ok.mark === 5);
+
+  // study dates
+  const day = n => { const d = new Date(Date.now() + 5 * 3600e3); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  await refused('a curator cannot set dates', CUR, 'prototype_term_save', { p_student: id(S1), p_term: { start: day(-10) } });
+  await refused('a student cannot set dates', S1, 'prototype_term_save', { p_student: id(S1), p_term: { start: day(-10) } });
+  await refused('dates need a start', ADMIN, 'prototype_term_save', { p_student: id(S1), p_term: { start: 'soon' } }, '22023');
+  await refused('a freeze ends after it starts', ADMIN, 'prototype_term_save', { p_student: id(S1), p_term: { start: day(-10), freezes: [{ from: day(-2), to: day(-5) }] } }, '22023');
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S1), p_term: { start: day(-10), freezes: [{ from: day(-3), to: day(4) }] } });
+  check('the admin sets dates; the second admin and the curator read them', (await call(who(ADMIN2), 'prototype_terms')).hasOwnProperty(id(S1)) && (await call(who(CUR), 'prototype_terms'))[id(S1)]?.start === day(-10));
+  check('a student reads only their own dates', text(Object.keys(await call(who(S1), 'prototype_terms'))) === text([id(S1)]) && !Object.keys(await call(who(S2), 'prototype_terms')).length);
+  check('a curator of another group does not see them', !(await call(who(CUR2), 'prototype_terms'))[id(S1)]);
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: { start: day(-200) } });
+  await refused('after 4 + 1 months the student cannot send answers', S2, 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_2', p_value: { s: {} } });
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: { start: day(-200), freezes: [{ from: day(-100), to: day(-40) }] } });
+  check('frozen days move the end: open again', (await db.query(`select pilot_private.term_open('${id(ADMIN)}', '${id(S2)}') as o`)).rows[0].o === true);
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: { start: day(-10), closed: true } });
+  await refused('access closed by the admin', S2, 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_2', p_value: { s: {} } });
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: { start: day(-200), until: day(30) } });
+  check('the admin extends access with an own date', (await db.query(`select pilot_private.term_open('${id(ADMIN)}', '${id(S2)}') as o`)).rows[0].o === true);
+  await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: null });
+}
+
+// --- a student signs in from at most two devices (20261221000050_two_devices.sql)
+{
+  const dev = (n, k) => ({ ...who(n), session: `00000000-0000-4000-9000-${String(n * 10 + k).padStart(12, '0')}` });
+  const check1 = (n, k) => call(dev(n, k), 'prototype_device_check', { p_label: 'Chrome · Windows ' + k });
+  check('first device: ok', await check1(S6, 1) === 'ok');
+  check('second device: ok, the first still ok', await check1(S6, 2) === 'ok' && await check1(S6, 1) === 'ok');
+  check('third device signs in', await check1(S6, 3) === 'ok');
+  check('…and the first one is logged out', await check1(S6, 1) === 'kicked' && await check1(S6, 2) === 'ok');
+  await refused('a logged-out device cannot send answers', dev(S6, 1), 'prototype_submit', { p_class: 'grpB', p_lesson: 'les1', p_exercise: 'ex1_2', p_value: { s: {} } });
+  check('it stays logged out', await check1(S6, 1) === 'kicked');
+  const list = await call(who(ADMIN), 'prototype_devices', { p_student: id(S6) });
+  check('the admin sees two live devices, newest first', list.length === 2 && list[0].label.endsWith('3'));
+  await refused('a curator cannot see the devices', CUR, 'prototype_devices', { p_student: id(S1) });
+  await refused('a student cannot reset devices', S6, 'prototype_devices_reset', { p_student: id(S6) });
+  await call(who(ADMIN), 'prototype_devices_reset', { p_student: id(S6) });
+  check('reset: every device is logged out', await check1(S6, 2) === 'kicked' && await check1(S6, 3) === 'kicked');
+  check('after a reset a new sign-in is free', await check1(S6, 4) === 'ok' && await check1(S6, 5) === 'ok');
+  check('the logged-out first device signs in again (new sign-in), and the second leaves', await check1(S6, 6) === 'ok' && await check1(S6, 4) === 'kicked' && await check1(S6, 5) === 'ok');
+  check('then the second signs in again, and the third leaves', await check1(S6, 7) === 'ok' && await check1(S6, 5) === 'kicked' && await check1(S6, 6) === 'ok' && await check1(S6, 7) === 'ok');
+  check('curators and admins are not limited', [1, 2, 3, 4].every(Boolean) && await check1(CUR, 1) === 'ok' && await check1(CUR, 2) === 'ok' && await check1(CUR, 3) === 'ok' && await check1(CUR, 1) === 'ok' && await check1(ADMIN, 1) === 'ok' && await check1(ADMIN, 2) === 'ok' && await check1(ADMIN, 3) === 'ok' && await check1(ADMIN, 1) === 'ok');
+}
+
 // --- notices
 const bell = async n => (await state(n)).notices;
 await call(who(S1), 'prototype_notify', { p_class: 'grpA', p_users: [id(S2)], p_text: 'Алия Образцова сдала тест', p_link: '#/t/view/grpA/les2' });
@@ -182,6 +249,44 @@ check('the summary counts the stars of every group', sum.length === 1 && sum[0].
   await call(who(S5), 'prototype_submit', { p_class: 'grpA', p_lesson: 'les3', p_exercise: 'ex3_8', p_value: { text: 'My plain answer is here.' } });
   await refused('plain answer first: no AI check', S5, 'prototype_ai_begin', { p_id: crypto.randomUUID(), p_class: 'grpA', p_lesson: 'les3', p_exercise: 'ex3_8', p_text: 'My plain answer is here now.', p_lang: 'ru' }, '23514');
   await refused('another student cannot finish a check', S5, 'prototype_ai_finish', { p_id: crypto.randomUUID(), p_result: result, p_error: null, p_usage: null });
+}
+
+// --- words one by one (20261220000100_student_words.sql)
+{
+  const S3 = 23, words = n => call(who(n), 'prototype_state').then(x => x.personal.words || []);
+  const w = (id, term, added) => ({ id, term, tr: 'x', s: 0, due: '2027-01-01', added });
+  // an older page sends the whole list inside the personal data
+  await call(who(S3), 'prototype_save_personal', { p_content: { prefs: { per: 10 }, words: [w('w1', 'apple', 1), w('w2', 'bread', 2)] } });
+  let list = await words(S3);
+  check('an older page: its words become rows', list.length === 2 && list[0].id === 'w2', text(list));
+  check('the personal data keeps no words', !(await db.query(`select content ? 'words' as has from pilot_private.prototype_preferences where user_id = $1`, [id(S3)])).rows[0].has);
+  check('the rest of the personal data stays', (await state(S3)).personal.prefs?.per === 10);
+  // the new page: only changed and deleted words
+  await call(who(S3), 'prototype_words_save', { p_put: [{ ...w('w1', 'apple', 1), s: 2 }, w('w3', 'cloud', 3)], p_drop: ['w2'] });
+  list = await words(S3);
+  check('changed words saved, deleted gone, others untouched', list.map(x => x.id).join() === 'w3,w1' && list.find(x => x.id === 'w1').s === 2, text(list));
+  await call(who(S3), 'prototype_save_personal', { p_content: { prefs: { per: 15 } } });
+  check('saving settings does not touch the words', (await words(S3)).length === 2);
+  check('another student does not see them', !(await words(S1)).some(x => x.id === 'w3'));
+  await refused('a word without id is refused', S3, 'prototype_words_save', { p_put: [{ term: 'x' }], p_drop: [] }, '22023');
+  await refused('a huge word is refused', S3, 'prototype_words_save', { p_put: [{ id: 'big', pic: 'x'.repeat(310000) }], p_drop: [] }, '22023');
+  await refused('a visitor cannot save words', null, 'prototype_words_save', { p_put: [], p_drop: [] });
+  let e; try { await b.as(who(S3), tx => tx.query(`select * from pilot_private.student_words`)); } catch (x) { e = x; } check('table student_words is closed', e?.code === '42501');
+  // the words of a student for the curator and the admins (curator statistics)
+  const seen = await call(who(CUR), 'prototype_student_words', { p_student: id(S3) });
+  check('the curator of the group sees the student\'s words, without pictures', seen.length === 2 && seen.every(x => !('pic' in x)), text(seen));
+  check('both admins see them too', (await call(who(ADMIN), 'prototype_student_words', { p_student: id(S3) })).length === 2 && (await call(who(ADMIN2), 'prototype_student_words', { p_student: id(S3) })).length === 2);
+  await refused('a curator of no group cannot see them', CUR2, 'prototype_student_words', { p_student: id(S3) });
+  await refused('the curator cannot see words of another group', CUR, 'prototype_student_words', { p_student: id(S6) });
+  await refused('another student cannot see them', S1, 'prototype_student_words', { p_student: id(S3) });
+  await refused('a visitor cannot see them', null, 'prototype_student_words', { p_student: id(S3) });
+  // the move of the migration, run again on words still inside the personal data
+  await db.query(`update pilot_private.prototype_preferences set content = content || $2::jsonb where user_id = $1`, [id(S3), JSON.stringify({ words: [w('m1', 'moved', 9)] })]);
+  const sql = (await import('node:fs')).readFileSync(new URL('../../supabase/migrations/20261220000100_student_words.sql', import.meta.url), 'utf8');
+  await db.exec(sql.slice(sql.indexOf('-- The move:')));
+  list = await words(S3);
+  check('the move puts the words into rows', list.length === 1 && list[0].id === 'm1', text(list));
+  check('after the move the personal data keeps no words', !(await db.query(`select content ? 'words' as has from pilot_private.prototype_preferences where user_id = $1`, [id(S3)])).rows[0].has);
 }
 
 // --- moving a student

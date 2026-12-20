@@ -189,6 +189,7 @@ function groupStudents(c) {
 function groupSettings(c) {
   return `<div class="form-cards" style="--w:640px"><div class="card"><form id="cs"><div class="field"><label class="label" for="cs-t">Название</label><input class="input" id="cs-t" name="title" maxlength="80" value="${esc(c.title)}"></div>
       <div class="field"><span class="label">Цвет обложки</span><div class="row wrap gap-s">${COLORS.map(x => `<label><input type="radio" name="color" value="${x}" ${c.color === x ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${x};display:block"></span></label>`).join('')}</div></div>
+      <div class="field"><label class="label" for="cs-pw">Уроков в неделю</label><input class="input" id="cs-pw" name="perWeek" type="number" min="1" max="14" style="max-width:120px" value="${esc(c.perWeek || '')}"><span class="xs muted">По этому числу и дате начала студента считается график и отставание. Пусто — графика нет.</span></div>
       <div class="list-row mb"><div class="grow"><div class="b">Скрывать правильные ответы</div><div class="meta">Студенты не увидят правильные ответы после отправки задания.</div></div>${sw(c.settings?.hideAnswers, 'cs-hide', `data-c="${c.id}"`, 'Скрывать правильные ответы')}</div>
       <button class="btn primary">Сохранить изменения</button></form></div>
       ${aiClassCard(c)}

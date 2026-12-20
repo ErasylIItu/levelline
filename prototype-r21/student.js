@@ -56,7 +56,7 @@ function viewSHome() {
   const act = S.activity[u.id] || {}, today_ = act[today()] || 0, goal = dayGoal(u), words = S.words[u.id] || [], due = dueWords(u).length;
   const plan = [
     [today_ >= goal, `Сделать ${goal} ${plural(goal, 'задание', 'задания', 'заданий')} (${Math.min(today_, goal)} из ${goal})`, now ? heroHref : '#/s/materials'],
-    words.length ? [due === 0, due ? `Повторить слова: ${due}` : 'Слова на сегодня повторены', '#/s/words'] : [false, 'Добавить первые слова в словарь', '#/s/words'],
+    words.length ? [due === 0, due ? `Повторить слова: ${due}` : 'Слова на сегодня повторены', due ? '#/s/words?review=1' : '#/s/words'] : [false, 'Добавить первые слова в словарь', '#/s/words'],
     now ? [false, `Продолжить урок «${lessonTitle(now.cl)}»`, heroHref] : [!!cur?.p.finished, cur?.p.finished ? 'Все уроки пройдены' : 'Дождаться, когда учитель откроет урок', '#/s/materials'],
     [(S.gameStats[u.id]?.history || []).some(h => ymd(h.at) === today()), 'Сыграть в игру со словами', '#/s/games'],
   ];

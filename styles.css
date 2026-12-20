@@ -2192,3 +2192,39 @@ a.gm-go{text-decoration:none}
 .rv-row{align-items:flex-start}
 .rv-avg{display:flex;flex-direction:column;align-items:center;min-width:64px}
 .rv-avg b{font-size:18px;color:var(--brand-ink);white-space:nowrap}
+
+/* ---------- word review like ILS-Prep (repeat.js, 2026-12-20) ---------- */
+.rv-stage{display:flex;justify-content:center;padding:4px 0 14px;overflow:hidden}
+.rv-card{--yes:0;--no:0;position:relative;width:100%;max-width:440px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px 22px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-2);cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s var(--ease),opacity .2s,background .2s}
+.rv-card.drag{transition:none;cursor:grabbing}
+.rv-card.on{background:var(--brand-soft)}
+.rv-card:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+.rv-tag{position:absolute;top:16px;padding:4px 12px;border-radius:999px;font-weight:700;font-size:14px;pointer-events:none;border:2px solid}
+.rv-tag.yes{left:16px;color:var(--ok);border-color:var(--ok);opacity:var(--yes);transform:rotate(-8deg)}
+.rv-tag.no{right:16px;color:var(--bad);border-color:var(--bad);opacity:var(--no);transform:rotate(8deg)}
+.rv-tr{font-size:24px;font-weight:700;color:var(--brand-ink,var(--ink))}
+.rv-ru{font-size:15px;color:var(--muted)}
+.rv-card .fx-en,.rv-card .fx-kz{margin:0;max-width:36ch}
+.rv-grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:520px;margin:0 auto}
+.rv-g{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.rv-g .k{font-size:11px;color:var(--muted)}
+.rv-g .xs{color:var(--muted)}
+.rv-g.g0{border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}.rv-g.g0 b{color:var(--bad)}
+.rv-g.g1 b{color:var(--warn,#b45309)}
+.rv-g.g2{border-color:color-mix(in srgb,var(--ok) 35%,var(--line))}.rv-g.g2 b{color:var(--ok)}
+.rv-g.g3 b{color:var(--brand)}
+.rv-g:hover{background:var(--surface-2)}
+.learn-banner.soft{background:var(--surface);border-color:var(--line)}
+.addbs{gap:6px;flex:none}
+.imp-list{max-height:320px;overflow:auto;margin-top:6px}
+@media (max-width:560px){.rv-card{min-height:260px;padding:24px 16px}.rv-grades{gap:6px}.rv-g{padding:9px 2px}.rv-g b{font-size:13px}.addbs .knowb span{display:none}}
+
+/* ---------- curator cabinet (cabinet.js, 2026-12-21) ---------- */
+.bad-t{color:var(--bad)}
+.cab-warn{display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:var(--r);background:color-mix(in srgb,var(--warn,#b45309) 10%,var(--surface));color:var(--ink)}
+.cab-lesson{padding:6px 0;border-bottom:1px solid var(--line)}
+.cab-dates>div{padding:8px 0}
+.st-row .st-bar{max-width:320px}
+.rc-row{color:inherit;text-decoration:none}
+.t-comment.redo{border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));background:color-mix(in srgb,var(--bad) 6%,var(--surface))}
+.cab-head{padding-right:44px}

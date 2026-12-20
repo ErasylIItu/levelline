@@ -111,6 +111,13 @@ function cloudLesson(id, lesson) {
 
 /* The teacher's work as text, lesson by lesson: comparing two of these shows what has to be sent. */
 const CLOUD_LISTS = ['classes', 'materials', 'events', 'course'];
+// A short name of this device for the admin: browser and system, nothing personal.
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /YaBrowser/.test(ua) ? 'Яндекс' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Браузер';
+  const os = /iPhone|iPad/.test(ua) ? 'iPhone / iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} · ${os}` : browser;
+}
 function cloudSnapshot(state) {
   const text = { classes: state.classes.map(({ students, curator, ...group }) => group), materials: state.materials, events: state.events, course: state.course };
   return { lessons: Object.fromEntries(Object.entries(state.lessons).map(([id, lesson]) => [id, JSON.stringify(lesson)])),
@@ -260,11 +267,11 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_student_words', 'prototype_terms', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
-  const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_name', 'prototype_comment', 'prototype_set_curator']);
+  const REPEATABLE = new Set([...READS, 'prototype_submit', 'prototype_finish', 'prototype_save_personal', 'prototype_words_save', 'prototype_name', 'prototype_comment', 'prototype_set_curator']);
   // Answers of cold lessons the teacher has opened ("cid|lid" -> { answers, comments }), kept across refreshes.
   const coldLoaded = new Map(), coldLoading = new Map();
   function mergeCold(state, key, data) {
@@ -294,9 +301,18 @@ async function openCloud() {
   let lettersAsked = null;
   const letters = () => client.functions.invoke('letters', { body: {} }).catch(() => {});   // letters wait in the database, this only wakes the sender
 
+  /* Words are saved one by one (20261220000100_student_words.sql): the server gets only the words that changed or were
+     deleted since the last save, not the whole list. savedWords holds what the server has: id -> the word as text. */
+  let savedWords = new Map();
+  const rememberWords = list => { savedWords = new Map(list.filter(w => w?.id).map(w => [w.id, JSON.stringify(w)])); };
+  function wordChanges(list) {
+    const put = [], seen = new Set();
+    for (const w of list) { if (!w?.id) continue; seen.add(w.id); if (savedWords.get(w.id) !== JSON.stringify(w)) put.push(w); }
+    return { put, drop: [...savedWords.keys()].filter(id => !seen.has(id)) };
+  }
   function personal(state, id) {
     const user = state.users.find(row => row.id === id);
-    return { color: user?.color, ...Object.fromEntries(PERSONAL_KEYS.map(key => [key,
+    return { color: user?.color, ...Object.fromEntries(PERSONAL_KEYS.filter(key => key !== 'words').map(key => [key,
       key === 'plays' ? Object.fromEntries(Object.entries(state.plays || {}).filter(([k]) => k.startsWith(id + '|')))
         : state[key]?.[id]])) };
   }
@@ -313,6 +329,7 @@ async function openCloud() {
     revision = state.revision;
     savedWork = state.teacher ? cloudSnapshot(next) : null;
     savedPersonal = JSON.stringify(personal(next, actor));
+    rememberWords(next.words?.[actor] || []);
     delete next.personal;
     for (const [key, data] of coldLoaded) {
       if ((next.coldLessons || []).includes(key)) mergeCold(next, key, data); else coldLoaded.delete(key);
@@ -327,7 +344,7 @@ async function openCloud() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; conflict = false; S = cloudBlank(); saveSettled();
     sessionEnded = true; seenMark = null; coldLoaded.clear();
-    savedWork = null; savedPersonal = '';
+    savedWork = null; savedPersonal = ''; savedWords = new Map();
   }
 
   /* Background sync asks the server a tiny question first: has anything I can see changed?
@@ -369,6 +386,13 @@ async function openCloud() {
       if (actor && (queued || conflict || unsavedWork)) return;  // never replace work that is not saved yet
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
+      // Study dates of the students (curator cabinet): a small separate read.
+      try { TERMS = await rpc('prototype_terms') || {}; } catch { /* older database: no dates */ }
+      // A student may be signed in on two devices at most: a newer third sign-in logs this one out (20261221000050_two_devices.sql).
+      let device = 'ok';
+      try { device = await rpc('prototype_device_check', { p_label: deviceLabel() }); } catch { /* older database: no limit */ }
+      if (device === 'kicked') { try { sessionStorage.setItem('levelline:kicked', '1'); } catch {} if (typeof KICKED !== 'undefined') KICKED = null; await dropSession(); location.hash = '#/login'; return; }
+      if (typeof KICKED !== 'undefined') KICKED = false;
       // A new admin has asked for access: the server function sends the letter about it.
       if (state.pending === 'wait' && lettersAsked !== state.actor) { lettersAsked = state.actor; letters(); }
       seenMark = mark; lastFull = Date.now();
@@ -464,7 +488,7 @@ async function openCloud() {
     if (conflict) return Promise.reject({ code: '40001' });
     const owner = actor;
     const work = me()?.role === 'teacher' ? cloudSnapshot(S) : null;
-    const own = JSON.stringify(personal(S, owner));
+    const own = JSON.stringify(personal(S, owner)), words = JSON.parse(JSON.stringify(S.words?.[owner] || []));
     queued++;
     const task = saving.then(async () => {
       if (owner !== actor) return;
@@ -472,6 +496,11 @@ async function openCloud() {
       if (own !== savedPersonal) {
         await rpc('prototype_save_personal', { p_content: JSON.parse(own) });
         savedPersonal = own;
+      }
+      const { put, drop } = wordChanges(words);
+      if (put.length || drop.length) {
+        await rpc('prototype_words_save', { p_put: put, p_drop: drop });
+        rememberWords(words);
       }
       if (queued <= 1) saveSettled();  // nothing newer is waiting
     });
@@ -615,6 +644,9 @@ async function openCloud() {
     async curatorAdd(email) { const how = await rpc('prototype_curator_add', { p_email: email }); letters(); await refresh(); return how; },
     async curatorRemove(email) { await persist(); await rpc('prototype_curator_remove', { p_email: email }); await refresh(); },
     async moveStudent(from, to, student) { await persist(); await rpc('prototype_move_student', { p_from: from, p_to: to, p_student: student }); await refresh(); },
+    studentWords: id => rpc('prototype_student_words', { p_student: id }),
+    devices: id => rpc('prototype_devices', { p_student: id }),
+    devicesReset: id => rpc('prototype_devices_reset', { p_student: id }),
     async adminAnswer(user, yes) { await rpc('prototype_admin_answer', { p_user: user, p_yes: yes }); if (yes) letters(); await refresh(); },
     async adminFirst(user) { await persist(); await rpc('prototype_admin_first', { p_user: user }); await refresh(); },
     async adminRemove(user) { await rpc('prototype_admin_remove', { p_user: user }); await refresh(); },
@@ -677,6 +709,8 @@ async function openCloud() {
     async aiChecks(cid, lid, student) { return rpc('prototype_ai_checks', { p_class: cid, p_lesson: lid, p_student: student }); },
     async aiMark(id, index, off) { return rpc('prototype_ai_mark', { p_id: id, p_index: index, p_off: off }); },
     async aiAllowed() { return rpc('prototype_ai_allowed', {}); },
-    async comment(cid, ex, student, body, mark = null) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body, ...(mark ? { p_mark: mark } : {}) }); },
+    async comment(cid, ex, student, body, mark = null, verdict = null) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body, ...(mark ? { p_mark: mark } : {}), ...(verdict ? { p_verdict: verdict } : {}) }); },
+    termSave: (student, term) => rpc('prototype_term_save', { p_student: student, p_term: term }),
+    attempts: (cid, ex, student) => rpc('prototype_attempts', { p_class: cid, p_exercise: ex, p_student: student }),
   };
 }
