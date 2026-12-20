@@ -2181,3 +2181,12 @@ Object.assign(L10N.en, {
  "Устройства сброшены": "Devices reset",
  "В эссе нельзя вставлять текст: напишите ответ сами": "You cannot paste into an essay: write the answer yourself"
 });
+
+/* word review on the student home (2026-12-20) */
+Object.assign(L10N.en, {
+ "Повторите слова на сегодня": "Review today's words",
+ "{} слово ждёт повторения · около {} мин": "{} word waiting for review · about {} min",
+ "{} слова ждут повторения · около {} мин": "{} words waiting for review · about {} min",
+ "{} слов ждут повторения · около {} мин": "{} words waiting for review · about {} min",
+ "Повторить": "Review"
+});

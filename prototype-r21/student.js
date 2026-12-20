@@ -61,6 +61,12 @@ function viewSHome() {
     [(S.gameStats[u.id]?.history || []).some(h => ymd(h.at) === today()), 'Сыграть в игру со словами', '#/s/games'],
   ];
   const planDone = plan.filter(x => x[0]).length;
+  // Words waiting for today: a clear recommendation above «Мои уроки», not only a line in the day plan.
+  const dueList = due ? dueWords(u) : [], mins = Math.max(1, Math.round(due * 8 / 60));
+  const wordsRec = due ? `<a class="learn-banner word-rec" href="#/s/words?review=1"><div class="ibox lg" style="background:var(--surface)">${I('cards', 's24')}</div>
+    <div class="grow"><div class="b">Повторите слова на сегодня</div><div class="small muted">${due} ${plural(due, 'слово ждёт', 'слова ждут', 'слов ждут')} повторения · около ${mins} мин</div>
+      <div class="word-rec-chips" translate="no">${dueList.slice(0, 4).map(w => `<span>${esc(w.term)}</span>`).join('')}${due > 4 ? `<span class="more">+${due - 4}</span>` : ''}</div></div>
+    <span class="btn primary sm">Повторить ${I('right', 's16')}</span></a>` : '';
   // «Ближайшие активности»: the current lesson and what opens next
   const next = cur ? cur.p.items.filter(x => !x.done).slice(0, 4) : [];
   const actRow = (x, i) => {
@@ -73,6 +79,7 @@ function viewSHome() {
   };
   return `${heroBanner(heroHref, now?.stats?.done ? 'Продолжить обучение' : now ? 'Начать урок' : 'Открыть материалы')}
     ${quickRow()}
+    ${wordsRec}
     <div class="home-grid">
       <div class="home-main">
         <section aria-labelledby="my-lessons"><div class="sec-head"><h2 id="my-lessons">Мои уроки</h2><a href="#/s/materials">Все уроки ${I('right', 's16')}</a></div>
