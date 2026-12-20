@@ -106,6 +106,67 @@ check('the curator learns about a new answer', await version(CUR) !== v);
   await call(who(ADMIN), 'prototype_term_save', { p_student: id(S2), p_term: null });
 }
 
+// --- who may get in: requests and invite links (20261221000200_access.sql)
+{
+  let n = 60;
+  const newcomer = async (meta) => { const me = { id: id(++n), email: `new${n}@test.local` };
+    await db.query(`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values ($1, $2, now(), $3::text::jsonb)`, [me.id, me.email, JSON.stringify({ display_name: 'Новичок ' + n, ...meta })]);
+    return me; };
+  const status = me => call(me, 'prototype_access_status');
+  const plain = await newcomer({ requested_role: 'student' });
+  check('no link: the account waits', await status(plain) === 'wait');
+  check('…and sees no group and no lessons', !(await call(plain, 'prototype_state')).classes.length);
+  const hacker = await newcomer({ requested_role: 'curator' });
+  check('«Куратор» at sign-up no longer makes a curator: it waits too', await status(hacker) === 'wait' && !(await call(hacker, 'prototype_state')).curator);
+  let box = await call(who(ADMIN), 'prototype_access_admin');
+  check('the admin sees both requests', box.requests.some(x => x.id === plain.id) && box.requests.some(x => x.id === hacker.id));
+  await refused('a curator cannot see requests', CUR, 'prototype_access_admin', {});
+  await refused('a student cannot accept a request', S1, 'prototype_access_answer', { p_user: plain.id, p_as: 'student', p_class: 'grpA' });
+  await refused('a waiting person cannot accept himself', plain, 'prototype_access_answer', { p_user: plain.id, p_as: 'student', p_class: 'grpA' });
+  await call(who(ADMIN), 'prototype_access_answer', { p_user: plain.id, p_as: 'student', p_class: 'grpB' });
+  const ps = await call(plain, 'prototype_state');
+  check('accepted as a student: in the chosen group, no longer waiting', await status(plain) === 'ok' && ps.classes.length === 1 && ps.classes[0].id === 'grpB');
+  await call(who(ADMIN), 'prototype_access_answer', { p_user: hacker.id, p_as: 'no' });
+  check('rejected: the account is deleted', !(await db.query('select 1 from auth.users where id = $1', [hacker.id])).rows.length);
+  // links
+  await refused('a curator cannot make links', CUR, 'prototype_invite_make', { p_kind: 'group', p_class: 'grpA' });
+  await refused('a link to a group of another workspace is refused', ADMIN, 'prototype_invite_make', { p_kind: 'group', p_class: 'nope' });
+  const g = await call(who(ADMIN), 'prototype_invite_make', { p_kind: 'group', p_class: 'grpA' });
+  const info = await call(null, 'prototype_invite_info', { p_token: g.token });
+  check('anyone may read what a link leads to', info.state === 'ok' && info.kind === 'group' && info.group === 'A2 – поток 1');
+  check('a wrong link says so', (await call(null, 'prototype_invite_info', { p_token: 'ff'.repeat(16) })).state === 'none');
+  const viaGroup = await newcomer({ requested_role: 'student', invite: g.token });
+  const vs = await call(viaGroup, 'prototype_state');
+  check('group link: straight into the group, with its curator, no waiting', await status(viaGroup) === 'ok' && vs.classes[0]?.id === 'grpA' && vs.classes[0].curator?.name === 'Куратор Первый');
+  check('…and the curator of the group sees the new student', (await state(CUR)).classes[0].students.includes(viaGroup.id));
+  const cl = await call(who(ADMIN), 'prototype_invite_make', { p_kind: 'curator' });
+  const viaCur = await newcomer({ requested_role: 'student', invite: cl.token });
+  check('curator link: a curator at once', await status(viaCur) === 'ok' && (await call(viaCur, 'prototype_state')).curator);
+  const al = await call(who(ADMIN), 'prototype_invite_make', { p_kind: 'admin' });
+  const viaAdm = await newcomer({ requested_role: 'student', invite: al.token });
+  check('admin link: only a request to the admins', await status(viaAdm) === 'ok' && (await call(viaAdm, 'prototype_state')).pending === 'wait' && !(await call(viaAdm, 'prototype_state')).teacher);
+  const again = await call(who(ADMIN), 'prototype_invite_make', { p_kind: 'group', p_class: 'grpA' });
+  check('a new link stops the old one', again.token !== g.token && (await call(null, 'prototype_invite_info', { p_token: g.token })).state === 'none');
+  const late = await newcomer({ requested_role: 'student', invite: g.token });
+  check('…and the old link only sends a request', await status(late) === 'wait');
+  await call(who(ADMIN), 'prototype_invite_off', { p_kind: 'group', p_class: 'grpA' });
+  check('a switched-off link leads nowhere', (await call(null, 'prototype_invite_info', { p_token: again.token })).state === 'none');
+  await db.query(`update pilot_private.invite_links set expires_at = now() - interval '1 minute' where kind = 'curator'`);
+  check('a link older than 7 days is out of date', (await call(null, 'prototype_invite_info', { p_token: cl.token })).state === 'old');
+  // 14 days
+  await db.query(`update pilot_private.access_requests set created_at = now() - interval '15 days' where user_id = $1`, [late.id]);
+  box = await call(who(ADMIN), 'prototype_access_admin');
+  check('a request older than 14 days is deleted with its account', !box.requests.some(x => x.id === late.id) && !(await db.query('select 1 from auth.users where id = $1', [late.id])).rows.length);
+  check('the links list has only live links', box.links.every(l => l.kind !== 'curator') && box.links.some(l => l.kind === 'admin'));
+  // adding a waiting person by email also ends the request
+  const byMail = await newcomer({ requested_role: 'student' });
+  await status(byMail);
+  await call(who(ADMIN), 'prototype_enroll', { p_class: 'grpB', p_email: byMail.email, p_student: null, p_remove: false });
+  check('added to a group by email: the request ends', await status(byMail) === 'ok');
+  // leave the groups as they were for the checks below
+  for (const [cid, m] of [['grpA', viaGroup], ['grpB', plain], ['grpB', byMail]]) await call(who(ADMIN), 'prototype_enroll', { p_class: cid, p_email: null, p_student: m.id, p_remove: true });
+}
+
 // --- a student signs in from at most two devices (20261221000050_two_devices.sql)
 {
   const dev = (n, k) => ({ ...who(n), session: `00000000-0000-4000-9000-${String(n * 10 + k).padStart(12, '0')}` });

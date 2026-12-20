@@ -33,3 +33,4 @@
 - [Security checklist source](security-checklist-source.md) — learn.musaevd.ru/baza «Продакшен без дыр» and «Частые ошибки»; our gaps listed 2026-12-20
 - [ElevenLabs voice test](elevenlabs-voice-test.md) — 2026-12-20 trial on 200 English words in tools/voice-test; only English gets audio; key in git-ignored .env
 - [Two devices](two-devices.md) — max 2 devices per student + no paste in essays, LIVE r76 (2026-12-20); Excel declined
+- [Invite-only sign-up](invite-only-signup.md) — LIVE r78 (2026-12-20): requests, group/curator/admin links, 14-day cleanup

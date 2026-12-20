@@ -16,3 +16,4 @@ Checked on the live database `level-line-pilot` (read only), 2026-12-16.
 **How to apply:** remind before removing the site lock. See [[site-lock]], [[known-code-gaps]], [[accounts-and-repos]].
 
 Decision 2026-12-16: told about the teacher hole, the owner answered «не трогай учительскую, просто открой сайт». The site is open since r73 with teacher registration unchanged; do not change it without a new request.
+- Update 2026-12-20: since r75 «Админ» at sign-up is only a request accepted by an existing admin, so the «anyone can register as a teacher» gap is closed.

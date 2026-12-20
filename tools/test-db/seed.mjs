@@ -52,6 +52,8 @@ export async function seed({ db, call }) {
     // The first admin is accepted by hand, the second one through a request.
     await db.query(`insert into auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data) values ($1, $2, $3, now(), $4::text::jsonb)`, [id(n), email, hash, JSON.stringify({ display_name: name, requested_role: role })]);
     if (n === 1) await db.query('insert into pilot_private.teachers (user_id) values ($1)', [id(1)]);
+    // Curators come by an invite (link or email) since 20261221000200_access.sql; here they are made directly.
+    if (role === 'curator') await db.query('insert into pilot_private.curators (user_id) values ($1) on conflict do nothing', [id(n)]);
     await call({ id: id(n), email }, 'pilot_setup_profile');
     if (n === 2) await call({ id: id(1), email: PEOPLE[0][1] }, 'prototype_admin_answer', { p_user: id(2), p_yes: true });
   }

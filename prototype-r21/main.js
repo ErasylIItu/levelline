@@ -20,7 +20,7 @@ const BOTTOM = { teacher: ['#/t/home', '#/t/classes', '#/t/materials', '#/t/mess
 BOTTOM.curator = BOTTOM.teacher;
 function navCount(n) {
   const u = me();
-  if (n[0] === '#/t/team') return (S.requests || []).length;
+  if (n[0] === '#/t/team') return (S.requests || []).length + (LL_CLOUD ? (Cloud.access?.().requests || []).length : 0);
   if (isStaff(u) && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
   if (u.role === 'student' && n[0] === '#/s/messages') return unreadComments(u);
   if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
@@ -85,10 +85,32 @@ function authRolePicker(mode) {
     `<button type="button" class="${AUI[key] === role ? 'on' : ''}" data-act="role" data-r="${role}" role="radio" aria-checked="${AUI[key] === role}">${I(icon, 's20')}<span class="b">${title}</span></button>`
   ).join('')}</div>`;
 }
+// Sign-up is for students; a curator or an admin signs up by an invite link (#/join/<token>, 20261221000200_access.sql).
+let INVITE = null;   // { token, state, kind, group } of the link this browser came by
+function inviteGet() {
+  if (INVITE === null) { INVITE = false; try { INVITE = JSON.parse(sessionStorage.getItem('levelline:invite')) || false; } catch {} }
+  return INVITE && INVITE.state === 'ok' ? INVITE : null;
+}
+function inviteSet(value) { INVITE = value || false; try { value ? sessionStorage.setItem('levelline:invite', JSON.stringify(value)) : sessionStorage.removeItem('levelline:invite'); } catch {} }
+async function inviteOpen(token) {
+  let info = { state: 'none' };
+  try { info = await Cloud.inviteInfo(token) || info; } catch {}
+  inviteSet(info.state === 'ok' ? { token, ...info } : null);
+  if (info.state !== 'ok') toast(info.state === 'old' ? 'Срок ссылки-приглашения истёк. Попросите у админа новую.' : 'Ссылка-приглашение не работает. Попросите у админа новую.', 'err');
+  location.hash = '#/register';
+}
 function registrationRoleHint() {
-  return AUI.role === 'teacher' ? 'После подтверждения почты заявка уйдёт главному админу. Кабинет откроется, когда он её примет.'
-    : AUI.role === 'curator' ? 'После регистрации админ добавит вас в группу по этой почте.'
-    : 'После регистрации админ добавит вас в группу по этой почте.';
+  const inv = inviteGet();
+  return inv?.kind === 'group' ? 'После регистрации вы сразу попадёте в свою группу.'
+    : inv?.kind === 'curator' ? 'Регистрация куратора. Группу вам назначит админ.'
+    : inv?.kind === 'admin' ? 'После подтверждения почты заявка уйдёт админам. Кабинет откроется, когда её примут.'
+    : 'После регистрации админ проверит заявку и откроет доступ.';
+}
+function inviteBanner() {
+  const inv = inviteGet();
+  if (!inv) return '';
+  const what = inv.kind === 'group' ? `Приглашение в группу: <span translate="no">«${esc(inv.group)}»</span>` : inv.kind === 'curator' ? 'Приглашение для куратора' : 'Приглашение для админа';
+  return `<div class="invite-note mt">${I(inv.kind === 'group' ? 'users' : 'key', 's18')}<span class="grow b">${what}</span><button type="button" class="btn sm ghost" data-act="invite-drop">Без приглашения</button></div>`;
 }
 const AUTH_TITLE = {
   kk: 'Ағылшын тілі <br>курсына <br><em>қош келдіңіз!</em>',
@@ -127,7 +149,7 @@ function viewAuth(mode) {
       : `<div class="auth-box"><h1>Восстановление пароля</h1><p class="muted mt-s">Укажите почту аккаунта — мы пришлём код для смены пароля.</p><form id="recover-form" class="mt-l"><div class="field"><label class="label" for="rv-email">Электронная почта</label><input class="input" id="rv-email" name="email" type="email" autocomplete="email" required autofocus></div><p id="recover-message" class="hint" role="alert" style="color:var(--bad)"></p><button class="btn primary block">Получить код</button></form><p class="center mt small"><a href="#/login">Ко входу</a></p></div>`)
     : mode === 'new-password'
     ? `<div class="auth-box"><h1>Новый пароль</h1><p class="muted mt-s">Придумайте новый пароль для входа.</p><form id="new-password-form" class="mt-l"><div class="field"><label class="label" for="np-pass">Пароль</label><input class="input" id="np-pass" name="pass" type="password" minlength="8" autocomplete="new-password" required autofocus><div class="hint">Минимум 8 символов</div></div><p id="recover-message" class="hint" role="alert" style="color:var(--bad)"></p><button class="btn primary block">Сохранить пароль</button></form><p class="center mt small"><a href="#/login" data-act="logout">Ко входу</a></p></div>`
-    : `<div class="auth-box"><h1>Регистрация</h1><p class="muted mt-s" id="registration-role-hint" aria-live="polite">${LL_CLOUD ? registrationRoleHint() : 'Создайте аккаунт за минуту.'}</p>${authRolePicker('register')}
+    : `<div class="auth-box"><h1>Регистрация</h1><p class="muted mt-s" id="registration-role-hint" aria-live="polite">${LL_CLOUD ? registrationRoleHint() : 'Создайте аккаунт за минуту.'}</p>${LL_CLOUD ? inviteBanner() : authRolePicker('register')}
       <form id="rf" novalidate><div class="field"><label class="label" for="rf-n">Имя</label><input class="input" id="rf-n" name="name" required autofocus autocomplete="name"></div><div class="field"><label class="label" for="rf-e">Электронная почта</label><input class="input" id="rf-e" name="email" type="email" autocomplete="username" required></div><div class="field"><label class="label" for="rf-p">Пароль</label><input class="input" id="rf-p" name="pass" type="password" minlength="6" autocomplete="new-password" required><div class="hint">Минимум 6 символов</div></div><div class="hint mb" id="rf-err" role="alert" style="color:var(--bad)"></div><button class="btn primary block">Создать аккаунт</button></form>
       <p class="center mt small muted">Уже есть аккаунт? <a class="b" style="color:var(--brand-ink)" href="#/login">Войти</a></p></div>`;
   return `<div class="auth">${art}<div class="auth-form">${langSwitch('auth-lang')}${form}<svg class="auth-city" viewBox="0 0 640 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false"><g fill="currentColor"><rect y="118" width="640" height="32"/><path d="M40 118V80h14V62l8-14 8 14v18h14v38zM112 118V92h20V70h10v22h20v26zM176 40h22v78h-22zM174 40l13-28 13 28zM214 118V86h30v32zM262 118V72l16-12 16 12v46zM330 118v-30a24 24 0 0 1 48 0v30zM351 48h6v16h-6zM398 118V96h40V80h18v38zM470 60h8v58h-8zM536 60h8v58h-8zM462 64h90v8h-90zM570 118V90h50v28z"/></g><g fill="none" stroke="currentColor"><path d="M474 64c16 28 52 28 66 0" stroke-width="4"/><circle cx="600" cy="62" r="34" stroke-width="4"/><path d="M600 28v68M566 62h68M576 38l48 48M624 38l-48 48" stroke-width="2"/></g></svg></div></div>`;
@@ -186,7 +208,7 @@ function cloudAuthAfter() {
     const name = data.get('name').trim();
     if (!name) { status.textContent = 'Укажите имя.'; return; }
     const email = data.get('email').trim();
-    const chosenRole = AUI.role;
+    const inv = inviteGet(), chosenRole = inv?.kind === 'admin' ? 'teacher' : 'student';
     if (codeWait() && codeEmail() === email.toLowerCase()) {
       verificationEmail = email;
       verificationRole = chosenRole;
@@ -194,14 +216,15 @@ function cloudAuthAfter() {
       return;
     }
     const pass = data.get('pass');
-    const result = await Cloud.signUp(name, email, pass, chosenRole);
+    const result = await Cloud.signUp(name, email, pass, chosenRole, inv?.token || '');
+    if (result !== 'exists') inviteSet(null);
     if (result === 'session') { goToCabinet(); return; }
     if (result === 'exists') {
       // Only the owner (correct password) learns which role the email has.
       try { await Cloud.signIn(email, pass); }
       catch { status.textContent = 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.'; return; }
       const actual = me()?.role;
-      if (actual && actual !== chosenRole && !(chosenRole === 'teacher' && S.pending)) {
+      if (actual && actual !== chosenRole && !(chosenRole === 'teacher' && S.pending) && !(actual === 'curator' && inv?.kind === 'curator')) {
         await Cloud.signOut();
         location.hash = '#/login';
         render();
@@ -372,12 +395,14 @@ function render() {
   document.body.classList.remove('menu-open', 'in-lesson');
   if (!u) {
     if (p[0] === 'teacher-access' && LL_CLOUD) AUI.loginRole = 'teacher';
+    if (p[0] === 'join' && LL_CLOUD) { app.innerHTML = ''; inviteOpen(p[1] || ''); return; }
     if (p[0] !== 'login' && p[0] !== 'register' && !(LL_CLOUD && ['recover','verify'].includes(p[0]))) { location.hash = '#/login'; return; }
     document.title = ({ login: 'Вход', register: 'Регистрация', recover: 'Восстановление пароля', verify: 'Подтверждение почты' }[p[0]]) + ' · Level Line'; document.body.classList.remove('full'); app.innerHTML = viewAuth(p[0]); authAfter(); mountFlags(); mountSnow(); return;
   }
   if (LL_CLOUD && p[0] === 'teacher-access') {
     goToCabinet(); return;
   }
+  if (p[0] === 'join') { toast('Вы уже вошли в аккаунт. Чтобы зарегистрироваться по ссылке-приглашению, сначала выйдите.', 'err'); goToCabinet(); return; }
   if (!p.length || ['login','register','recover','new-password','verify'].includes(p[0])) { goToCabinet(); return; }
   if (isWaiting(u)) { document.title = 'Level Line'; document.body.classList.remove('full'); app.innerHTML = viewWaiting(u); mountSnow(); return; }
   if ((p[0] === 't' && !isStaff(u)) || (p[0] === 's' && u.role !== 'student') || (p[0] === 't' && u.role === 'curator' && !CURATOR_PAGES.includes(p[1]))) { location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; return; }
@@ -492,6 +517,7 @@ const MAINACT = {
     el.setAttribute('aria-label', tr(show ? 'Скрыть пароль' : 'Показать пароль'));
     el.innerHTML = I(show ? 'eye' : 'eyeoff', 's20');
   },
+  'invite-drop': () => { inviteSet(null); render(); },
   'role': el => {
     const picker = el.closest('.role-pick');
     const key = picker.dataset.roleMode === 'login' ? 'loginRole' : 'role';

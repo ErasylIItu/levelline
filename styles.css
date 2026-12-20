@@ -2235,3 +2235,8 @@ a.gm-go{text-decoration:none}
 .word-rec-chips span{padding:3px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--brand-soft-2);font-size:13px;font-weight:600}
 .word-rec-chips .more{color:var(--muted);font-weight:500}
 @media (max-width:640px){.word-rec{flex-wrap:wrap}.word-rec .btn{width:100%;justify-content:center}}
+/* invite links and access requests (20261221000200_access.sql) */
+.invite-note{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:var(--r);background:color-mix(in srgb,var(--brand,#6925B5) 9%,var(--surface));color:var(--brand-ink,var(--ink))}
+.invite-row .invite-url{width:100%;max-width:520px;font-size:13px}
+.acc-row .acc-group{width:auto;max-width:200px;height:34px;padding:0 8px}
+@media (max-width:720px){.acc-row,.invite-row{flex-wrap:wrap}.acc-row>.row,.invite-row>.row{width:100%}.acc-row .acc-group{max-width:none;flex:1 1 100%}}

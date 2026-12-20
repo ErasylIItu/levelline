@@ -267,7 +267,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_student_words', 'prototype_terms', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -294,6 +294,7 @@ async function openCloud() {
     return data;
   };
   const redirect = new URL(location.pathname, location.origin).href;
+  let accessWait = false, access = { requests: [], links: [] };
   let actor = null, requestedRole = null, revision = 0, savedWork = null, savedPersonal = '', saving = Promise.resolve();
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
   let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSaves = [];
@@ -342,7 +343,7 @@ async function openCloud() {
     || error?.status === 401 || /jwt|refresh token|confirm your email/i.test(error?.message || '');
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
-    actor = null; requestedRole = null; conflict = false; S = cloudBlank(); saveSettled();
+    actor = null; requestedRole = null; accessWait = false; access = { requests: [], links: [] }; conflict = false; S = cloudBlank(); saveSettled();
     sessionEnded = true; seenMark = null; coldLoaded.clear();
     savedWork = null; savedPersonal = ''; savedWords = new Map();
   }
@@ -368,7 +369,7 @@ async function openCloud() {
       let session = null;
       try { session = value(await client.auth.getSession()).session; }
       catch (error) { if (deadSession(error)) { await dropSession(); return; } throw error; }
-      if (!session) { actor = null; requestedRole = null; S = cloudBlank(); seenMark = null; return; }
+      if (!session) { actor = null; requestedRole = null; accessWait = false; access = { requests: [], links: [] }; S = cloudBlank(); seenMark = null; return; }
       // Read the change mark first: a change that lands while the state loads moves it again.
       let mark = null;
       try { mark = await rpc('prototype_version'); } catch {}
@@ -393,6 +394,10 @@ async function openCloud() {
       try { device = await rpc('prototype_device_check', { p_label: deviceLabel() }); } catch { /* older database: no limit */ }
       if (device === 'kicked') { try { sessionStorage.setItem('levelline:kicked', '1'); } catch {} if (typeof KICKED !== 'undefined') KICKED = null; await dropSession(); location.hash = '#/login'; return; }
       if (typeof KICKED !== 'undefined') KICKED = false;
+      // Signed up without an invite link: the cabinet stays closed until an admin accepts (20261221000200_access.sql).
+      try { accessWait = await rpc('prototype_access_status') === 'wait'; } catch { accessWait = false; }
+      // Admins: requests for access and the invite links.
+      if (state.teacher) { try { access = await rpc('prototype_access_admin') || access; } catch { /* older database */ } }
       // A new admin has asked for access: the server function sends the letter about it.
       if (state.pending === 'wait' && lettersAsked !== state.actor) { lettersAsked = state.actor; letters(); }
       seenMark = mark; lastFull = Date.now();
@@ -560,6 +565,12 @@ async function openCloud() {
     changed,
     takeSessionEnded() { const ended = sessionEnded; sessionEnded = false; return ended; },
     requestedRole: () => requestedRole,
+    accessWait: () => accessWait,
+    access: () => access,
+    inviteInfo: token => rpc('prototype_invite_info', { p_token: token }),
+    async inviteMake(kind, cid = '') { const link = await rpc('prototype_invite_make', { p_kind: kind, p_class: cid }); await refresh(); return link; },
+    async inviteOff(kind, cid = '') { await rpc('prototype_invite_off', { p_kind: kind, p_class: cid }); await refresh(); },
+    async accessAnswer(user, as, cid = null) { await persist(); await rpc('prototype_access_answer', { p_user: user, p_as: as, p_class: cid }); await refresh(); },
     refresh, persist,
     busy: () => Boolean(queued) || conflict || unsavedWork,
     unsaved: () => Boolean(queued) || uploading > 0 || unsavedWork,
@@ -583,10 +594,10 @@ async function openCloud() {
       onWait?.(true);
       await refresh();
     },
-    async signUp(name, email, password, requestedRole = 'student') {
+    async signUp(name, email, password, requestedRole = 'student', invite = '') {
       const { session, user } = value(await client.auth.signUp({
         email, password, options: {
-          data: { display_name: name, requested_role: requestedRole },
+          data: { display_name: name, requested_role: requestedRole, ...(invite ? { invite } : {}) },
           emailRedirectTo: redirect,
         },
       }));
@@ -617,6 +628,7 @@ async function openCloud() {
       catch { await client.auth.signOut({ scope: 'local' }).catch(() => {}); }
       actor = null;
       requestedRole = null;
+      accessWait = false; access = { requests: [], links: [] };
       conflict = false;
       saveSettled();
       S = cloudBlank();

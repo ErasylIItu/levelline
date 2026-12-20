@@ -184,7 +184,8 @@ function groupStudents(c) {
   }).join('');
   const curator = !edit ? '' : `<div class="card mb"><div class="card-head"><h2>Куратор</h2>${c.curator ? `<button class="btn sm" data-act="cur-set" data-c="${c.id}">Сменить</button><button class="btn sm ghost" data-act="cur-del" data-c="${c.id}">Убрать</button>` : `<button class="btn sm primary" data-act="cur-set" data-c="${c.id}">${I('plus', 's16')} Назначить куратора</button>`}</div>
     ${c.curator ? `<div class="list-row">${avatar({ name: curatorName(c), color: colorFor(c.curator.id || c.curator.email) })}<div class="grow"><div class="b" translate="no">${esc(curatorName(c))}</div><div class="meta" translate="no">${esc(c.curator.email)}</div></div>${c.curator.id ? `<span class="badge ok">${I('check')} Ведёт группу</span>` : '<span class="badge warn">Ждём регистрации</span>'}</div>${c.curator.id ? '' : '<p class="hint">Когда человек зарегистрируется с этой почтой, группа откроется у него сама.</p>'}` : '<p class="small muted">Куратор видит студентов этой группы, проверяет ответы, ставит оценки и пишет отзывы. Менять уроки он не может.</p>'}</div>`;
-  return `${curator}<div class="card"><div class="card-head"><h2>Студенты</h2>${edit ? `<button class="btn sm primary" data-act="st-add" data-c="${c.id}">${I('plus', 's16')} Добавить по email</button>` : ''}</div>${rows || emptyBox('user', 'Студентов пока нет', edit ? 'Добавьте первого студента по email.' : 'Админ добавит студентов, и они появятся здесь.')}</div>`;
+  const invite = edit && LL_CLOUD ? `<div class="card mb"><div class="card-head"><h2>Ссылка-приглашение</h2></div>${inviteRow('group', c.id, 'Регистрация в эту группу', 'Студент по ссылке сразу попадёт в группу, без заявки.')}</div>` : '';
+  return `${curator}${invite}<div class="card"><div class="card-head"><h2>Студенты</h2>${edit ? `<button class="btn sm primary" data-act="st-add" data-c="${c.id}">${I('plus', 's16')} Добавить по email</button>` : ''}</div>${rows || emptyBox('user', 'Студентов пока нет', edit ? 'Добавьте первого студента по email.' : 'Админ добавит студентов, и они появятся здесь.')}</div>`;
 }
 function groupSettings(c) {
   return `<div class="form-cards" style="--w:640px"><div class="card"><form id="cs"><div class="field"><label class="label" for="cs-t">Название</label><input class="input" id="cs-t" name="title" maxlength="80" value="${esc(c.title)}"></div>
@@ -277,16 +278,36 @@ function viewTeam() {
   const wait = S.requests || [], admins = S.admins || [], mine = me().id, first = admins.some(x => x.first && x.id === mine), people = curatorsAll();
   const without = S.classes.filter(c => !c.curator);
   const who = (x, more) => `<div class="list-row team-row">${avatar({ name: x.name || x.email, color: colorFor(x.id || x.email) })}<div class="grow"><div class="b" translate="no">${esc(x.name || x.email)}</div>${x.name ? `<div class="meta" translate="no">${esc(x.email)}</div>` : ''}</div>${more}</div>`;
+  const acc = Cloud.access?.() || { requests: [], links: [] };
+  const groupPick = S.classes.length ? `<select class="input sm acc-group" aria-label="Группа">${S.classes.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('')}</select>` : '';
+  const askRows = acc.requests.map(x => `<div class="list-row team-row acc-row" data-u="${x.id}">${avatar({ name: x.name || x.email, color: colorFor(x.id) })}<div class="grow"><div class="b" translate="no">${esc(x.name || x.email)}</div><div class="meta" translate="no">${esc(x.email)} · ${ago(x.at)}</div></div>
+      <div class="row wrap gap-s">${groupPick}<button class="btn sm primary" data-act="acc-student" ${groupPick ? '' : 'disabled title="Сначала создайте группу"'}>Принять студентом</button><button class="btn sm" data-act="acc-curator">Принять куратором</button><button class="btn sm ghost" data-act="acc-no">Отклонить</button></div></div>`).join('');
   return `${pageHead('Команда', 'Админы и кураторы всех курсов.')}
+    <div class="card mb"><div class="card-head"><h2>Заявки на доступ</h2>${acc.requests.length ? `<span class="badge bad">${acc.requests.length}</span>` : ''}</div><p class="small muted">Люди, которые зарегистрировались без ссылки-приглашения. Пока заявку не примут, кабинет закрыт. Заявки без ответа удаляются через 14 дней.</p>${askRows || '<p class="small muted mt">Новых заявок нет.</p>'}</div>
+    <div class="card mb"><div class="card-head"><h2>Ссылки-приглашения</h2></div><p class="small muted">По ссылке человек регистрируется без заявки. Ссылка работает 7 дней; новая ссылка отключает старую. Ссылки в группы — на странице группы.</p>${inviteRow('curator', '', 'Для кураторов', 'Человек сразу станет куратором, группу вы назначите потом.')}${inviteRow('admin', '', 'Для админов', 'Только заявка: её всё равно нужно принять в «Заявки в админы».')}</div>
     <div class="card mb"><div class="card-head"><h2>Заявки в админы</h2>${wait.length ? `<span class="badge bad">${wait.length}</span>` : ''}</div>${wait.map(x => who(x, `<span class="xs muted">${ago(x.at)}</span><button class="btn sm" data-act="adm-no" data-u="${x.id}">Отклонить</button><button class="btn sm primary" data-act="adm-yes" data-u="${x.id}">Принять</button>`)).join('') || '<p class="small muted">Новых заявок нет. Человек выбирает «Админ» при регистрации, и заявка появляется здесь.</p>'}</div>
     <div class="card mb"><div class="card-head"><h2>Админы</h2></div>${admins.map(x => who(x, `${x.first ? '<span class="badge brand">Главный</span>' : ''}${x.id === mine ? '<span class="badge">Это вы</span>' : x.first ? '' : `${first ? `<button class="btn sm" data-act="adm-first" data-u="${x.id}">Сделать главным</button>` : ''}<button class="btn sm ghost" data-act="adm-del" data-u="${x.id}">Убрать права</button>`}`)).join('')}<p class="hint mt">Все админы видят одни и те же курсы и группы. Одновременно менять одни и те же уроки лучше не стоит.</p></div>
     <div class="card mb"><div class="card-head"><h2>Кураторы</h2><span class="badge">${people.length}</span><button class="btn sm primary" data-act="cur-add">${I('plus', 's16')} Добавить куратора</button></div>${people.map(x => who(x, `<div class="row wrap gap-s">${x.id ? '' : '<span class="badge warn">Ждём регистрации</span>'}${x.groups.map(c => `<a class="badge brand" href="#/t/class/${c.id}?tab=students" translate="no">${esc(c.title)}</a>`).join('') || '<span class="badge ok">Свободен</span>'}</div><button class="btn sm" data-act="cur-group" data-e="${esc(x.email)}">Назначить в группу</button><button class="btn sm ghost" data-act="cur-out" data-e="${esc(x.email)}">Убрать</button>`)).join('') || '<p class="small muted">Кураторов пока нет. Добавьте их по почте или попросите зарегистрироваться как «Куратор».</p>'}${without.length ? `<div class="row wrap gap-s mt"><span class="small muted">Группы без куратора:</span>${without.map(c => `<a class="badge warn" href="#/t/class/${c.id}?tab=students" translate="no">${esc(c.title)}</a>`).join('')}</div>` : ''}</div>`;
 }
 // Registered as an admin, the answer has not come yet (or was "no").
-const isWaiting = u => LL_CLOUD && u?.role === 'student' && (S.pending === 'wait' || S.pending === 'no' && !S.classes.length);
+const isWaiting = u => LL_CLOUD && u?.role === 'student' && (Cloud.accessWait?.() || S.pending === 'wait' || S.pending === 'no' && !S.classes.length);
 function viewWaiting(u) {
   const no = S.pending === 'no';
-  return `<div class="site-closed"><div class="site-closed-box"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"><h1>${no ? 'Заявку отклонили' : 'Заявка отправлена'}</h1><p class="muted">${no ? 'Админ не подтвердил доступ. Если это ошибка, напишите админу.' : 'Админ проверит заявку. Как только он её примет, кабинет откроется сам.'}</p><p class="b" translate="no">${esc(u.email)}</p><div class="row wrap mt" style="justify-content:center"><button class="btn" data-act="logout">${I('logout', 's16')} Выйти</button><button class="btn ghost" data-act="acc-del">Удалить аккаунт</button></div></div></div>`;
+  return `<div class="site-closed"><div class="site-closed-box"><img src="media/ui/logo-new.svg" width="206" height="65" alt="Level Line"><h1>${no ? 'Заявку отклонили' : 'Заявка отправлена'}</h1><p class="muted">${no ? 'Админ не подтвердил доступ. Если это ошибка, напишите админу.' : 'Ждите подтверждения: админ проверит заявку и откроет доступ. Кабинет откроется сам, а если закроете страницу — просто войдите позже.'}</p><p class="b" translate="no">${esc(u.email)}</p><div class="row wrap mt" style="justify-content:center"><button class="btn" data-act="logout">${I('logout', 's16')} Выйти</button><button class="btn ghost" data-act="acc-del">Удалить аккаунт</button></div></div></div>`;
+}
+
+/* ---------- invite links (20261221000200_access.sql) ---------- */
+const inviteOf = (kind, cid = '') => (Cloud.access?.().links || []).find(l => l.kind === kind && (l.class || '') === cid);
+const inviteUrl = l => `${location.origin}${location.pathname}#/join/${l.token}`;
+function inviteRow(kind, cid, title, note) {
+  const l = inviteOf(kind, cid);
+  return `<div class="list-row invite-row"><div class="grow"><div class="b">${title}</div><div class="meta">${l ? `Работает до <span translate="no">${new Date(l.expires).toLocaleDateString('ru-RU')}</span>` : note}</div>${l ? `<input class="input sm mt-s invite-url" readonly value="${esc(inviteUrl(l))}" aria-label="Ссылка" translate="no">` : ''}</div>
+    <div class="row wrap gap-s">${l ? `<button class="btn sm primary" data-act="inv-copy" data-k="${kind}" data-c="${cid}">${I('copy', 's16')} Копировать</button><button class="btn sm" data-act="inv-make" data-k="${kind}" data-c="${cid}">Новая ссылка</button><button class="btn sm ghost" data-act="inv-off" data-k="${kind}" data-c="${cid}">Отключить</button>` : `<button class="btn sm primary" data-act="inv-make" data-k="${kind}" data-c="${cid}">${I('plus', 's16')} Создать ссылку</button>`}</div></div>`;
+}
+async function inviteCopy(l) {
+  const url = inviteUrl(l);
+  try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована', 'ok'); }
+  catch { const f = $(`.invite-url[value="${CSS.escape(url)}"]`); f?.select(); toast('Выделите ссылку и скопируйте её', 'err'); }
 }
 
 /* ---------- marks of a curator or an admin ---------- */
@@ -340,7 +361,18 @@ function leaveModal() {
   };
 }
 
+const accPerson = el => { const row = el.closest('.acc-row'); return { row, x: (Cloud.access().requests || []).find(y => y.id === row.dataset.u) }; };
+const accDo = async (fn, ok) => { try { await fn(); render(); toast(ok, 'ok'); } catch (error) { toast(cloudError(error), 'err'); } };
 const ROLEACT = {
+  'acc-student': el => { const { row, x } = accPerson(el); const cid = $('.acc-group', row)?.value, c = S.classes.find(y => y.id === cid); if (!x || !c) return;
+    confirmBox('Принять студентом?', `${x.name || x.email} (${x.email}) → «${c.title}»`, 'Принять', () => accDo(() => Cloud.accessAnswer(x.id, 'student', cid), 'Студент добавлен в группу'), false); },
+  'acc-curator': el => { const { x } = accPerson(el); if (!x) return;
+    confirmBox('Принять куратором?', `${x.name || x.email} (${x.email})`, 'Принять', () => accDo(() => Cloud.accessAnswer(x.id, 'curator'), 'Куратор добавлен'), false); },
+  'acc-no': el => { const { x } = accPerson(el); if (!x) return;
+    confirmBox('Отклонить заявку и удалить аккаунт?', `${x.name || x.email} (${x.email})`, 'Отклонить', () => accDo(() => Cloud.accessAnswer(x.id, 'no'), 'Заявка отклонена'), true); },
+  'inv-make': el => accDo(async () => { await Cloud.inviteMake(el.dataset.k, el.dataset.c || ''); }, 'Ссылка готова: скопируйте её и отправьте'),
+  'inv-off': el => confirmBox('Отключить ссылку?', 'По ней больше нельзя будет зарегистрироваться.', 'Отключить', () => accDo(() => Cloud.inviteOff(el.dataset.k, el.dataset.c || ''), 'Ссылка отключена'), true),
+  'inv-copy': el => { const l = inviteOf(el.dataset.k, el.dataset.c || ''); if (l) inviteCopy(l); },
   'course-new': () => courseModal(),
   'course-edit': el => courseModal(course(el.dataset.c)),
   'course-del': el => {
