@@ -21,3 +21,11 @@ backups/
 # ElevenLabs voice test: the key and the generated audio stay on this computer
 tools/voice-test/.env
 tools/voice-test/out/
+
+# Load test: the password of the invented loadtest-* accounts on the trial server
+tools/loadtest/.password
+
+# Lesson media copies for the Cloudflare move (big, made by tools/kz-media)
+tools/kz-media/files/
+tools/kz-media/out/
+tools/kz-media/deploy/

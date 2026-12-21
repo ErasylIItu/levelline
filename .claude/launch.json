@@ -31,7 +31,9 @@
       "runtimeArgs": [
         "tools/test-db/server.mjs"
       ],
-      "env": { "PORT": "8794" },
+      "env": {
+        "PORT": "8794"
+      },
       "port": 8794
     },
     {
@@ -41,6 +43,14 @@
         "tools/voice-test/serve.mjs"
       ],
       "port": 8795
+    },
+    {
+      "name": "site-trial",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/server/site-on-trial.mjs"
+      ],
+      "port": 8796
     }
   ]
 }

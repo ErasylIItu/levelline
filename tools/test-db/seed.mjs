@@ -16,7 +16,7 @@ export function siteTab(call, who) {
   const keep = { getItem: () => null, setItem() {}, removeItem() {} };
   const g = { console, setTimeout: (f, ms) => { const t = setTimeout(f, Math.min(ms || 0, 3e8)); t.unref?.(); return t; }, clearTimeout, setInterval: () => 0, clearInterval() {}, structuredClone, URL, URLSearchParams, Blob, FormData, AbortController, DOMException, crypto, TextEncoder, fetch: async () => { throw new Error('no net'); },
     navigator: { onLine: true }, location: { pathname: '/', origin: 'http://x', hash: '', search: '', href: 'http://x/' }, document: any(), localStorage: keep, sessionStorage: keep, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {},
-    LEVEL_LINE_USE_SUPABASE: true, IntersectionObserver: any(), ResizeObserver: any(), MutationObserver: any(), Image: any(), Audio: any(), indexedDB: any(), requestAnimationFrame: () => 0, __client: client };
+    LEVEL_LINE_USE_SUPABASE: true, IntersectionObserver: any(), ResizeObserver: any(), MutationObserver: any(), Image: any(), Audio: any(), indexedDB: { open() { const r = {}; queueMicrotask(() => r.onerror?.()); return r; } }, requestAnimationFrame: () => 0, __client: client };
   g.window = g.globalThis = g; vm.createContext(g);
   for (const f of ['i18n', 'i18n-kk', 'i18n-en', 'core', 'rich', 'recordings', 'exercises', 'extras', 'words', 'vocab', 'verbs', 'games2', 'teacher', 'reorder', 'student', 'roles']) vm.runInContext(fs.readFileSync(`${root}/prototype-r21/${f}.js`, 'utf8'), g, { filename: f });
   vm.runInContext(fs.readFileSync(`${root}/prototype-r21/cloud.js`, 'utf8') + `

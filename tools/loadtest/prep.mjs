@@ -17,7 +17,7 @@ if (!BASE || !RUN || !SOURCE || !CLASS || !KEY || !PASSWORD) {
 }
 if (/supabase\.co/.test(BASE)) { console.error('This is the live database. The load test goes to a test server only.'); process.exit(1); }
 
-const headers = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const headers = { apikey: KEY, ...(KEY.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + KEY }), 'Content-Type': 'application/json' };   // a new sb_secret key is not a token
 async function post(path, body, raw) {
   const res = await fetch(BASE + path, { method: 'POST', headers: { ...headers, ...(raw ? { 'Content-Type': 'text/plain' } : {}) }, body: raw ?? JSON.stringify(body) });
   const text = await res.text();

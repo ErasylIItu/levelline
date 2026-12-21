@@ -49,11 +49,11 @@ function tab(cloudFile = `${root}/prototype-r21/cloud.js`) {
         }
         if (net.after && write) { const f = net.after; net.after = null; await f(); }
         return mode === 'answer lost' ? lost : { data: JSON.parse(JSON.stringify(data ?? null)) };
-      } catch (e) { return { error: { code: /does not exist/.test(e.message) && /prototype_save_part/.test(e.message) ? 'PGRST202' : e.code, message: e.message }, status: 400 }; }
+      } catch (e) { return { error: { code: /does not exist/.test(e.message) && /prototype_save_part|prototype_state_lean/.test(e.message) ? 'PGRST202' : e.code, message: e.message }, status: 400 }; }
     } };
   const g = { console, setTimeout: (f, ms) => { const t = setTimeout(f, Math.min(ms || 0, 3e8)); t.unref?.(); return t; }, clearTimeout, setInterval: () => 0, clearInterval() {}, structuredClone, URL, URLSearchParams, Blob, FormData, AbortController, DOMException, crypto, TextEncoder, fetch: async () => { throw new Error('no net'); },
     navigator: { onLine: true }, location: { pathname: '/', origin: 'http://x', hash: '', search: '', href: 'http://x/' }, document: any(), localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, LEVEL_LINE_USE_SUPABASE: true, IntersectionObserver: any(), ResizeObserver: any(), MutationObserver: any(), Image: any(), Audio: any(), indexedDB: any(), requestAnimationFrame: () => 0, __client: client };
+    matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, LEVEL_LINE_USE_SUPABASE: true, IntersectionObserver: any(), ResizeObserver: any(), MutationObserver: any(), Image: any(), Audio: any(), indexedDB: { open() { const r = {}; queueMicrotask(() => r.onerror?.()); return r; } }, requestAnimationFrame: () => 0, __client: client };
   g.window = g.globalThis = g; vm.createContext(g);
   for (const f of ['i18n', 'i18n-kk', 'i18n-en', 'core', 'rich', 'recordings', 'exercises', 'extras', 'words', 'vocab', 'verbs', 'games2', 'teacher', 'reorder', 'student', 'roles']) vm.runInContext(fs.readFileSync(`${root}/prototype-r21/${f}.js`, 'utf8'), g, { filename: f });
   vm.runInContext(fs.readFileSync(cloudFile, 'utf8') + `

@@ -41,11 +41,14 @@ function record(op, ms, bytes, error) {
     s.lat.push(ms); s.bytes += bytes; if (error) s.errors[error] = (s.errors[error] || 0) + 1;
   }
 }
-// Lesson videos, as the page sees them: links into the public lesson-media bucket inside the lesson.
-const VIDEOS = new Map();   // lesson id -> paths, shared by everyone
+// Lesson files, as the page sees them: links into the public lesson-media bucket inside the lesson.
+// Pictures and GIFs load whenever the lesson opens; audio and video only for students who press play (--video share).
+const VIDEOS = new Map();   // lesson id -> { show: [...], play: [...] }, shared by everyone
 function findVideos(lessons) {
-  for (const [id, lesson] of Object.entries(lessons || {})) if (!VIDEOS.has(id))
-    VIDEOS.set(id, [...new Set((JSON.stringify(lesson).match(/\/storage\/v1\/object\/public\/lesson-media\/[^"\s\\?#]+\.(?:mp4|webm|mov)/g) || []))]);
+  for (const [id, lesson] of Object.entries(lessons || {})) if (!VIDEOS.has(id)) {
+    const all = [...new Set((JSON.stringify(lesson).match(/\/storage\/v1\/object\/public\/lesson-media\/[^"\s\\?#]+\.(?:mp4|webm|mov|mp3|m4a|ogg|wav|gif|jpe?g|png|webp)/gi) || []))];
+    VIDEOS.set(id, { show: all.filter(x => /\.(gif|jpe?g|png|webp)$/i.test(x)), play: all.filter(x => !/\.(gif|jpe?g|png|webp)$/i.test(x)) });
+  }
 }
 // A download or an upload that is not JSON: the time until the last byte, and the bytes.
 async function raw(op, path, init) {
@@ -64,8 +67,10 @@ async function raw(op, path, init) {
   } finally { inFlight--; }
 }
 async function watch(u, lesson) {
-  if (!u.watches) return;
-  for (const path of VIDEOS.get(lesson) || []) if (!u.seen.has(path)) { u.seen.add(path); await raw('video', path, { headers: { apikey: KEY } }); }
+  const m = VIDEOS.get(lesson) || { show: [], play: [] };
+  const get = async (op, list) => { for (const path of list) if (!u.seen.has(path)) { u.seen.add(path); await raw(op, path, { headers: { apikey: KEY } }); } };
+  await get('picture', m.show);   // the browser keeps them in its cache, so once per student
+  if (u.watches) await get('video', m.play);
 }
 async function record_voice(u) {
   const name = `${u.id}/${crypto.randomUUID().replace(/-/g, '')}.webm`;
@@ -127,12 +132,29 @@ async function signIn(u) {
     await sleep(3000 + i * 2000 + rand(0, 5000));
   }
 }
+// Like the browser (20261222000100_state_lean.sql): each person keeps the lessons they got, by md5, across visits,
+// and the server sends only the changed ones. --lean 0 = the old full state every time.
+const LEAN = arg('lean', '1') !== '0', LESSON_BY_HASH = new Map();
+async function readState(u) {
+  const op = u.teacher ? 'teacher_state' : 'state';
+  if (!LEAN) return rpc(u, 'prototype_state', {}, op);
+  const prev = u.have || {}, s = await rpc(u, 'prototype_state_lean', { p_have: prev }, op);
+  if (!s.ok) return s;
+  const lessons = s.json.lessons ||= {}, next = {};
+  for (const id of s.json.lessonsKept || []) { lessons[id] = LESSON_BY_HASH.get(prev[id]); next[id] = prev[id]; }
+  for (const [id, h] of Object.entries(s.json.lessonHash || {})) { next[id] = h; LESSON_BY_HASH.set(h, lessons[id]); }
+  u.have = next;
+  return s;
+}
 // The same chain as refresh() in cloud.js.
 async function load(u) {
-  const v = await rpc(u, 'prototype_version'); const s = await rpc(u, 'prototype_state', {}, u.teacher ? 'teacher_state' : 'state');
+  const v = await rpc(u, 'prototype_version'); const s = await readState(u);
   if (!s.ok) return false;
   u.mark = v.json; u.full = Date.now(); u.fullEvery = rand(12, 18) * 60000; u.cls = s.json.classes?.[0]?.id;
-  if (!u.teacher) { u.order ||= s.json.classes[0].lessons.filter(l => l.open).map(l => l.id); findVideos(s.json.lessons); }
+  if (!u.teacher) {   // like the site: a lesson the student already finished is not done again
+    const done = new Set(Object.keys(s.json.lessonCompletions || {}).map(k => k.split('|')[2]));
+    u.order ||= s.json.classes[0].lessons.filter(l => l.open && !done.has(l.id)).map(l => l.id); findVideos(s.json.lessons);
+  }
   await rpc(u, 'prototype_terms');
   const d = await rpc(u, 'prototype_device_check', { p_label: 'Load test' });
   if (d.ok && d.json === 'kicked') u.kicked = (u.kicked || 0) + 1;
@@ -240,7 +262,7 @@ const table = box => Object.entries(box || {}).map(([op, s]) => {
 function save(final) {
   const people = [...teachers, ...students];
   writeFileSync(`loadtest-report-${arg('report', RUN)}.json`, JSON.stringify({ run: RUN, final, stopped: stop, students: STUDENTS, teachers: TEACHERS, minutes: +((Date.now() - begin) / 60000).toFixed(1),
-    cameIn: students.filter(u => u.in).length, kicked: students.filter(u => u.kicked).length, videosFound: [...VIDEOS.values()].reduce((a, v) => a + v.length, 0), peakRps: Math.max(0, ...perSecond.values()), peakInFlight, exercisesDone: people.reduce((a, u) => a + (u.done || 0), 0), actions: people.reduce((a, u) => a + (u.acts || 0), 0),
+    cameIn: students.filter(u => u.in).length, kicked: students.filter(u => u.kicked).length, videosFound: [...VIDEOS.values()].reduce((a, v) => a + v.show.length + v.play.length, 0), peakRps: Math.max(0, ...perSecond.values()), peakInFlight, exercisesDone: people.reduce((a, u) => a + (u.done || 0), 0), actions: people.reduce((a, u) => a + (u.acts || 0), 0),
     rows: table(stats), byWindow: windows.map((w, i) => ({ from: i * WINDOW / 60000, ops: table(w) })), errorSamples }, null, 1));
 }
 const teachers = Array.from({ length: TEACHERS }, (_, i) => ({ teacher: true, email: `loadtest-${RUN}-t${i + 1}@example.com`, answered: [] }));

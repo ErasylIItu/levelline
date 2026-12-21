@@ -267,7 +267,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -300,6 +300,67 @@ async function openCloud() {
   let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSaves = [];
   const mediaCache = new Map();
   let lettersAsked = null;
+
+  /* Lessons the browser already has (20261222000100_state_lean.sql). The full state carries the whole text of every
+     lesson the person can see, again at every refresh. The browser keeps each lesson it got with its md5 (IndexedDB,
+     store "l": lesson id -> { h, text }) and tells the server what it has; unchanged lessons are not sent again.
+     Without IndexedDB (private window) the copy lives in memory only. An older database without the function: full state. */
+  let leanOk = true, kept = null;
+  const lessonDb = new Promise(done => {
+    setTimeout(() => done(null), 2000);   // a browser that never answers: go on without the copy
+    try {
+      const req = indexedDB.open('levelline-lessons', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('l');
+      req.onsuccess = () => done(req.result);
+      req.onerror = req.onblocked = () => done(null);
+    } catch { done(null); }
+  });
+  const idb = async (mode, work) => {
+    const base = await lessonDb;
+    if (!base) return null;
+    return new Promise(done => {
+      setTimeout(() => done(null), 3000);
+      try {
+        const tx = base.transaction('l', mode), out = work(tx.objectStore('l'));
+        tx.oncomplete = () => done(out?.result ?? null);
+        tx.onerror = tx.onabort = () => done(null);
+      } catch { done(null); }
+    });
+  };
+  async function keptLessons() {
+    if (kept) return kept;
+    kept = new Map();
+    const keys = await idb('readonly', s => s.getAllKeys()), rows = await idb('readonly', s => s.getAll());
+    if (Array.isArray(keys) && Array.isArray(rows) && keys.length === rows.length)
+      keys.forEach((id, i) => { if (rows[i]?.h && typeof rows[i].text === 'string') kept.set(id, rows[i]); });
+    return kept;
+  }
+  function forgetLessons() { kept = new Map(); idb('readwrite', s => s.clear()); }
+  async function readState(retry = true) {
+    if (!leanOk) return rpc('prototype_state');
+    const have = await keptLessons();
+    let state;
+    try { state = await rpc('prototype_state_lean', { p_have: Object.fromEntries([...have].map(([id, row]) => [id, row.h])) }); }
+    catch (error) {
+      if (error?.code !== 'PGRST202' && error?.status !== 404) throw error;
+      leanOk = false;
+      return rpc('prototype_state');
+    }
+    const lessons = state.lessons || {};
+    for (const id of state.lessonsKept || []) {
+      const row = have.get(id);
+      if (!row) { if (retry) { forgetLessons(); return readState(false); } return rpc('prototype_state'); }
+      lessons[id] = JSON.parse(row.text);
+    }
+    const fresh = Object.entries(state.lessonHash || {}).map(([id, h]) => [id, { h, text: JSON.stringify(lessons[id]) }]);
+    const gone = [...have.keys()].filter(id => !(id in lessons));
+    for (const [id, row] of fresh) have.set(id, row);
+    for (const id of gone) have.delete(id);
+    if (fresh.length || gone.length) idb('readwrite', s => { for (const [id, row] of fresh) s.put(row, id); for (const id of gone) s.delete(id); });
+    delete state.lessonsKept; delete state.lessonHash;
+    state.lessons = lessons;
+    return state;
+  }
   const letters = () => client.functions.invoke('letters', { body: {} }).catch(() => {});   // letters wait in the database, this only wakes the sender
 
   /* Words are saved one by one (20261220000100_student_words.sql): the server gets only the words that changed or were
@@ -344,7 +405,7 @@ async function openCloud() {
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; accessWait = false; access = { requests: [], links: [] }; conflict = false; S = cloudBlank(); saveSettled();
-    sessionEnded = true; seenMark = null; coldLoaded.clear();
+    sessionEnded = true; seenMark = null; coldLoaded.clear(); forgetLessons();
     savedWork = null; savedPersonal = ''; savedWords = new Map();
   }
 
@@ -374,7 +435,7 @@ async function openCloud() {
       let mark = null;
       try { mark = await rpc('prototype_version'); } catch {}
       let state;
-      try { state = await rpc('prototype_state'); }
+      try { state = await readState(); }
       catch (error) {
         // The account was deleted, its email is not confirmed, or the token is broken:
         // check with the server and, if so, forget the session instead of hanging.
@@ -631,6 +692,7 @@ async function openCloud() {
       accessWait = false; access = { requests: [], links: [] };
       conflict = false;
       saveSettled();
+      forgetLessons();
       S = cloudBlank();
     },
     async resetPassword(email) { value(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },

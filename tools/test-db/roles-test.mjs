@@ -341,6 +341,14 @@ check('the summary counts the stars of every group', sum.length === 1 && sum[0].
   await refused('the curator cannot see words of another group', CUR, 'prototype_student_words', { p_student: id(S6) });
   await refused('another student cannot see them', S1, 'prototype_student_words', { p_student: id(S3) });
   await refused('a visitor cannot see them', null, 'prototype_student_words', { p_student: id(S3) });
+  // An admin of ANOTHER school (own desk) names a class of theirs like ours: still no words of our students
+  // (security check 2026-12-21, fixed in 20261221000300_student_words_desk.sql).
+  const OTHER = { id: '00000000-0000-4000-8000-000000000099', email: 'other-school@test.local' };
+  await db.query(`insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())`, [OTHER.id, OTHER.email]);
+  await db.query(`insert into pilot_private.teachers (user_id) values ($1)`, [OTHER.id]);
+  await db.query(`insert into pilot_private.prototype_workspaces (teacher_id, revision, content) values ($1, 1, $2)`,
+    [OTHER.id, JSON.stringify({ classes: [{ id: 'grpA', teacherId: OTHER.id, type: 'group', title: 'Copy', lessons: [], students: [] }], materials: [], lessons: {}, publicLessons: {}, keys: {} })]);
+  await refused('an admin of another school cannot see our student\'s words by naming a class like ours', OTHER, 'prototype_student_words', { p_student: id(S3) });
   // the move of the migration, run again on words still inside the personal data
   await db.query(`update pilot_private.prototype_preferences set content = content || $2::jsonb where user_id = $1`, [id(S3), JSON.stringify({ words: [w('m1', 'moved', 9)] })]);
   const sql = (await import('node:fs')).readFileSync(new URL('../../supabase/migrations/20261220000100_student_words.sql', import.meta.url), 'utf8');

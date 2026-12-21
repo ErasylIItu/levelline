@@ -148,7 +148,9 @@ function save() {
 }
 /* ---------- media files (Supabase Storage in the cloud version) ---------- */
 const MEDIA_MAX = 50 * 1024 * 1024;
-const isOwnFile = src => /^data:/.test(src || '') || /\/storage\/v1\/object\/public\/lesson-media\//.test(src || '');
+// Lesson pictures may also live on Cloudflare (<branch>.levelline.pages.dev/lesson-media/..., tools/kz-media).
+const isOwnFile = src => /^data:/.test(src || '') || /\/storage\/v1\/object\/public\/lesson-media\//.test(src || '')
+  || /^https:\/\/([a-z0-9-]+\.)?levelline\.pages\.dev\/lesson-media\//.test(src || '');
 const mediaSrc = src => /^storage:/.test(src || '') ? `data-sb="${esc(src)}"` : `src="${esc(src || '')}"`;
 const extOf = (file, fallback) => {
   const type = (file.type || '').split(';')[0];
