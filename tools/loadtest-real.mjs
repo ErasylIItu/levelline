@@ -1,21 +1,31 @@
-// Level Line long load test on a copy of the real A2 class (19 lessons): N virtual students do the exercises
-// the way the site does (gap by gap, item by item), teachers keep the class open and write comments.
-// No secret key is needed: test accounts loadtest-<run>-sN / -tN@example.com are prepared by SQL beforehand
-// and the password comes from LOADTEST_PASSWORD. Real accounts are never touched.
+// Level Line long load test: N virtual students do the exercises the way the site does (gap by gap, item by item),
+// teachers keep the class open and write comments. Updated 2026-12-21 for the site as of r78:
+//   - a full load is the same chain as cloud.js refresh(): version, state, terms, device_check, access_status;
+//     the page checks for changes every 20 s and loads everything again every 12-18 min;
+//   - words go one by one through prototype_words_save (student_words table, r76);
+//   - voice answers: a recording (~64 kbit/s) goes to Storage, then the answer points to it;
+//   - lesson videos (lesson-media) are downloaded once per student, like a browser with its cache;
+//   - a finished lesson is closed with prototype_finish.
+// Final tests and photo answers are still skipped.
+// Accounts loadtest-<run>-sN / -tN@example.com are made beforehand by tools/loadtest/prep.mjs
+// (helpers: tools/loadtest/setup.sql); the password comes from LOADTEST_PASSWORD. Real accounts are never touched.
 //
-//   node tools/loadtest-real.mjs --run abc --students 1000 --teachers 10 --minutes 150 --arrive 10
+//   node tools/loadtest-real.mjs --base http://SERVER:8000 --key <publishable key> --run k3 --students 1000 --teachers 10 --minutes 150 --arrive 10
+//   options: --video 0.6 (share of students who watch the videos), --voice-kb 240 (one recording), --pace 10 (s between actions)
 //
-// Voice and photo answers and the final tests are skipped. The run stops by itself when every fifth
-// request fails for three minutes in a row.
+// The run stops by itself when every fifth request fails for three minutes in a row.
 import { writeFileSync } from 'node:fs';
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; };
-const BASE = arg('base', 'https://izquloyftswhpxkkdvoa.supabase.co');
-const KEY = 'sb_publishable_iVCJtrzRSt8ggVwy4_zpdg_gC3b6v0D';
+const BASE = arg('base'), KEY = arg('key', 'test-key');
+if (!BASE) { console.error('Need --base: the address of the TEST server'); process.exit(1); }
+// The live site has real students now: a load test there needs a deliberate flag.
+if (/izquloyftswhpxkkdvoa/.test(BASE) && !process.argv.includes('--live-on-purpose')) { console.error('This is the live database.'); process.exit(1); }
+const VIDEO = +arg('video', 0.6), VOICE_KB = +arg('voice-kb', 240);
 const RUN = arg('run'), PASSWORD = process.env.LOADTEST_PASSWORD;
 const STUDENTS = +arg('students', 5), TEACHERS = +arg('teachers', 1), MINUTES = +arg('minutes', 2), ARRIVE = +arg('arrive', 0.2);
 const PACE = +arg('pace', 10) * 1000;                  // average pause between two actions of one student
-const POLL = 20000, FULL = 300000, WINDOW = +arg('window', 5) * 60000; // same as the site: check every 20 s, full reload every 5 min
+const POLL = 20000, WINDOW = +arg('window', 5) * 60000; // same as the site: check every 20 s, full reload every 5 min
 if (!RUN || !PASSWORD) { console.error('Need --run and LOADTEST_PASSWORD'); process.exit(1); }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -31,6 +41,49 @@ function record(op, ms, bytes, error) {
     s.lat.push(ms); s.bytes += bytes; if (error) s.errors[error] = (s.errors[error] || 0) + 1;
   }
 }
+// Lesson videos, as the page sees them: links into the public lesson-media bucket inside the lesson.
+const VIDEOS = new Map();   // lesson id -> paths, shared by everyone
+function findVideos(lessons) {
+  for (const [id, lesson] of Object.entries(lessons || {})) if (!VIDEOS.has(id))
+    VIDEOS.set(id, [...new Set((JSON.stringify(lesson).match(/\/storage\/v1\/object\/public\/lesson-media\/[^"\s\\?#]+\.(?:mp4|webm|mov)/g) || []))]);
+}
+// A download or an upload that is not JSON: the time until the last byte, and the bytes.
+async function raw(op, path, init) {
+  const s = performance.now(); inFlight++; peakInFlight = Math.max(peakInFlight, inFlight);
+  const min = minutes[Math.floor((Date.now() - t0) / 60000)] ||= { n: 0, bad: 0 }; min.n++;
+  try {
+    const res = await fetch(BASE + path, { ...init, signal: AbortSignal.timeout(120000) });
+    let bytes = 0; for await (const chunk of res.body) bytes += chunk.length;
+    const error = res.ok ? null : String(res.status);
+    if (error) { min.bad++; errorSamples[`${op} ${error}`] ||= path; }
+    record(op, performance.now() - s, bytes + (init?.body?.length || 0), error);
+    return { ok: res.ok, status: res.status };
+  } catch (e) {
+    min.bad++; record(op, performance.now() - s, 0, 'network ' + (e.cause?.code || e.name));
+    return { ok: false, status: 0 };
+  } finally { inFlight--; }
+}
+async function watch(u, lesson) {
+  if (!u.watches) return;
+  for (const path of VIDEOS.get(lesson) || []) if (!u.seen.has(path)) { u.seen.add(path); await raw('video', path, { headers: { apikey: KEY } }); }
+}
+async function record_voice(u) {
+  const name = `${u.id}/${crypto.randomUUID().replace(/-/g, '')}.webm`;
+  for (let i = 0; i < 2; i++) {
+    const r = await raw('voice_upload', '/storage/v1/object/answers/' + name, { method: 'POST', body: Buffer.alloc(VOICE_KB * 1024, i),
+      headers: { apikey: KEY, Authorization: 'Bearer ' + u.token, 'Content-Type': 'audio/webm', 'x-upsert': 'false', 'cache-control': 'max-age=31536000' } });
+    if (r.ok || r.status === 409) return { ok: true, ref: `storage:answers/${name}` };
+    if (r.status !== 401 || !await refresh(u)) return r;
+  }
+  return { ok: false };
+}
+const WORDS = ['weather', 'usually', 'neighbour', 'journey', 'borrow', 'improve', 'healthy', 'quiet', 'expensive', 'remember'];
+function newWords(u, lesson) {
+  const today = new Date().toISOString().slice(0, 10);
+  return Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => ({ id: 'w' + crypto.randomUUID().slice(0, 12), term: WORDS[Math.floor(Math.random() * WORDS.length)],
+    tr: 'аударма', ef: 2.5, iv: 0, r: 0, run: 0, due: today, added: Date.now(), lesson, lang: 'EN' }));
+}
+
 async function call(op, path, body, token) {
   const s = performance.now(); inFlight++; peakInFlight = Math.max(peakInFlight, inFlight);
   const sec = Math.floor(Date.now() / 1000); perSecond.set(sec, (perSecond.get(sec) || 0) + 1);
@@ -74,13 +127,20 @@ async function signIn(u) {
     await sleep(3000 + i * 2000 + rand(0, 5000));
   }
 }
+// The same chain as refresh() in cloud.js.
 async function load(u) {
   const v = await rpc(u, 'prototype_version'); const s = await rpc(u, 'prototype_state', {}, u.teacher ? 'teacher_state' : 'state');
-  if (s.ok) { u.mark = v.json; u.full = Date.now(); u.cls = s.json.classes?.[0]?.id; if (!u.teacher) u.order ||= s.json.classes[0].lessons.filter(l => l.open).map(l => l.id); }
-  return s.ok;
+  if (!s.ok) return false;
+  u.mark = v.json; u.full = Date.now(); u.fullEvery = rand(12, 18) * 60000; u.cls = s.json.classes?.[0]?.id;
+  if (!u.teacher) { u.order ||= s.json.classes[0].lessons.filter(l => l.open).map(l => l.id); findVideos(s.json.lessons); }
+  await rpc(u, 'prototype_terms');
+  const d = await rpc(u, 'prototype_device_check', { p_label: 'Load test' });
+  if (d.ok && d.json === 'kicked') u.kicked = (u.kicked || 0) + 1;
+  await rpc(u, 'prototype_access_status');
+  return true;
 }
 async function poll(u) {
-  if (Date.now() - u.full > FULL) return load(u);
+  if (Date.now() - u.full > u.fullEvery) return load(u);
   const v = await rpc(u, 'prototype_version'); if (v.ok && v.json !== u.mark) await load(u);
 }
 
@@ -88,13 +148,20 @@ async function poll(u) {
 let PLAN = null; // lesson -> exercise -> marking rules of the test copy, shared by everyone
 const list = x => Array.isArray(x) ? x : [x];
 function* work(u) {
-  for (const lesson of u.order) for (const [ex, m] of Object.entries(PLAN[lesson] || {})) {
+  for (const lesson of u.order) {
+  yield ['watch', lesson];
+  for (const [ex, m] of Object.entries(PLAN[lesson] || {})) {
     if (m.final === true) continue;
     const rules = m.rules || [], r0 = rules[0] || {}, base = { p_class: u.cls, p_lesson: lesson, p_exercise: ex };
     const perItem = r0.field === 'g' ? 'gap_text_try' : r0.field === 'p' ? 'gap_try'
       : r0.field === 'm' || (r0.field === 's' && r0.mode === 'equal') ? 'item_try' : null;
     let touched = true;
-    if (m.kind === 'review') { if (m.field !== 'text') continue; yield ['submit', { ...base, p_value: { text: 'My name is Aruzhan. I usually get up at seven and go to school by bus. '.repeat(12) } }]; }
+    if (m.kind === 'review' && m.field === 'audio') {
+      const rec = yield ['voice'];
+      if (!rec.ok) continue;
+      yield ['submit', { ...base, p_value: { audio: rec.ref } }];
+    }
+    else if (m.kind === 'review') { if (m.field !== 'text') continue; yield ['submit', { ...base, p_value: { text: 'My name is Aruzhan. I usually get up at seven and go to school by bus. '.repeat(12) } }]; }
     else if (m.kind === 'game') yield ['submit', { ...base, p_value: { score: 3, total: 4 } }];
     else if (perItem) {
       let used = {};
@@ -118,7 +185,14 @@ function* work(u) {
     } else if (r0.field === 'o' || r0.field === 'b') { for (let t = 0; t < 3; t++) { const r = yield ['retry_try', { ...base, p_value: {} }]; if (!r.ok || !r.json?.partial) break; } }
     else if (rules.length) yield ['submit', { ...base, p_value: {} }];
     else touched = false;
-    if (touched) { u.done++; u.teacherOf.answered.push({ p_exercise: ex, p_student: u.id }); yield ['save_personal', { p_content: { activity: { [new Date().toISOString().slice(0, 10)]: u.done } } }]; }
+    if (touched) {
+      u.done++; u.teacherOf.answered.push({ p_exercise: ex, p_student: u.id });
+      yield ['save_personal', { p_content: { activity: { [new Date().toISOString().slice(0, 10)]: u.done } } }];
+      // About every fourth exercise the student adds a few words to «Сөздік»: only the new words are sent.
+      if (Math.random() < 0.25) yield ['words_save', { p_put: newWords(u, lesson), p_drop: [] }];
+    }
+  }
+  yield ['finish', { p_class: u.cls, p_lesson: lesson, p_allow_incomplete: true }];
   }
 }
 async function person(u, arriveAt) {
@@ -142,10 +216,17 @@ async function person(u, arriveAt) {
       } else if (PLAN) {
         const step = steps.next(last);
         if (step.done) u.next.act = Infinity; // everything is done: the page just stays open
-        else { last = await rpc(u, 'prototype_' + step.value[0], step.value[1]); u.next.act = step.value[0] === 'save_personal' ? Date.now() : Date.now() + rand(0.5, 1.5) * PACE; if (step.value[0] !== 'save_personal') u.acts++; }
+        else {
+          const [op, body] = step.value, quick = ['save_personal', 'words_save', 'watch', 'voice'].includes(op);
+          if (op === 'watch') { await watch(u, body); last = { ok: true }; }
+          else if (op === 'voice') last = await record_voice(u);
+          else last = await rpc(u, 'prototype_' + op, body);
+          u.next.act = quick ? Date.now() : Date.now() + rand(0.5, 1.5) * PACE; if (!quick) u.acts++;
+        }
       }
     }
     if (u.teacher && now >= u.next.save) { u.next.save = now + 15 * 60000; await rpc(u, 'loadtest_touch', {}, 'teacher_saves_lesson'); }
+    if (u.kicked) break;   // a third device would log this one out: should never happen with one sign-in per student
     await sleep(250);
   }
 }
@@ -159,11 +240,12 @@ const table = box => Object.entries(box || {}).map(([op, s]) => {
 function save(final) {
   const people = [...teachers, ...students];
   writeFileSync(`loadtest-report-${arg('report', RUN)}.json`, JSON.stringify({ run: RUN, final, stopped: stop, students: STUDENTS, teachers: TEACHERS, minutes: +((Date.now() - begin) / 60000).toFixed(1),
-    cameIn: students.filter(u => u.in).length, peakRps: Math.max(0, ...perSecond.values()), peakInFlight, exercisesDone: people.reduce((a, u) => a + (u.done || 0), 0), actions: people.reduce((a, u) => a + (u.acts || 0), 0),
+    cameIn: students.filter(u => u.in).length, kicked: students.filter(u => u.kicked).length, videosFound: [...VIDEOS.values()].reduce((a, v) => a + v.length, 0), peakRps: Math.max(0, ...perSecond.values()), peakInFlight, exercisesDone: people.reduce((a, u) => a + (u.done || 0), 0), actions: people.reduce((a, u) => a + (u.acts || 0), 0),
     rows: table(stats), byWindow: windows.map((w, i) => ({ from: i * WINDOW / 60000, ops: table(w) })), errorSamples }, null, 1));
 }
 const teachers = Array.from({ length: TEACHERS }, (_, i) => ({ teacher: true, email: `loadtest-${RUN}-t${i + 1}@example.com`, answered: [] }));
-const students = Array.from({ length: STUDENTS }, (_, i) => ({ email: `loadtest-${RUN}-s${i + 1}@example.com`, teacherOf: teachers[i % TEACHERS], done: 0, acts: 0 }));
+const students = Array.from({ length: STUDENTS }, (_, i) => ({ email: `loadtest-${RUN}-s${i + 1}@example.com`, teacherOf: teachers[i % TEACHERS], done: 0, acts: 0,
+  watches: Math.random() < VIDEO, seen: new Set() }));
 process.on('SIGINT', () => { stop ||= 'stopped by hand'; });
 let shown = 0;
 const tick = setInterval(() => {

@@ -9,7 +9,7 @@ const base = await openDb(), { db, as, call } = base;
 const people = await seed(base);
 const files = new Map(), sessions = new Map(), refresh = new Map(), codes = new Map(), mail = [];
 const hash = p => crypto.createHash('sha256').update('test|' + p).digest('hex');
-const SERVER_KEY = crypto.randomUUID();   // the test copy's own "secret key", new at every start
+const SERVER_KEY = process.env.TEST_SERVICE_KEY || crypto.randomUUID();   // the test copy's own "secret key", new at every start (fixed only for tools/loadtest)
 // A made-up AI (2026-12-19): the real ai-essay function runs, but «Gemini» is /__gemini on this server and answers a fixed review.
 // Group grpA has the AI checks on, for the first admin's workspace.
 await db.query(`insert into pilot_private.ai_teachers (teacher_id) select teacher_id from pilot_private.workspace_core`);
@@ -118,6 +118,14 @@ http.createServer(async (q, r) => {
     const raw = Buffer.concat(parts), isJson = /json/.test(q.headers['content-type'] || ''), body = isJson && raw.length ? JSON.parse(raw) : null;
     const token = (q.headers.authorization || '').replace(/^Bearer /, ''), who = token === SERVER_KEY ? 'service' : sessions.get(token) || null;
     if (p === '/__mail') { mail.unshift({ email: body.to[0].email, kind: body.subject, text: body.textContent, code: '', at: new Date().toLocaleTimeString('ru') }); return json(r, 201, {}); }
+    // Accounts made with the secret key, confirmed at once (tools/loadtest/prep.mjs makes the load-test students this way).
+    if (p === '/auth/v1/admin/users' && q.method === 'POST') {
+      if (who !== 'service') throw fail(403, 'not_admin', 'not allowed');
+      const { rows: [u] } = await db.query(`insert into auth.users (email, encrypted_password, email_confirmed_at, raw_user_meta_data) values ($1, $2, now(), $3::text::jsonb) returning *`,
+        [String(body.email).toLowerCase(), hash(body.password), JSON.stringify(body.user_metadata || {})]);
+      return json(r, 200, shown(u));
+    }
+    if (p === '/__sql' && who === 'service' && q.method === 'POST') { await db.exec(raw.toString('utf8')); return json(r, 200, {}); }
     if (p.startsWith('/auth/v1/admin/users/') && q.method === 'DELETE') {
       if (who !== 'service') throw fail(403, 'not_admin', 'not allowed');
       const id = p.slice(21); await db.query('delete from auth.users where id = $1', [id]);
