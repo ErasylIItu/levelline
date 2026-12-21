@@ -35,7 +35,7 @@ const asUser = (w, sql, params) => b.as(w, tx => tx.query(sql, params));
   let e1 = null; try { await asUser(who(NEW), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 15000000}')`, [`${id(NEW)}/a1.webm`]); } catch (e) { e1 = e.message; }
   res('storage: account waiting for approval uploads to answers/', !e1, e1 || 'allowed: any signed-in account, approved or not');
   let n = 0; for (let i = 0; i < 200; i++) { try { await asUser(who(S2), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 15000000}')`, [`${id(S2)}/f${i}.webm`]); n++; } catch { break; } }
-  res('storage: student uploads 200 files of 15 MB (3 GB)', n === 200, `${n} accepted (cap 300 MB / 60 a day)`);
+  res('storage: student uploads 200 files of 15 MB (3 GB)', n === 200, `${n} accepted (cap 1 GB / 200 a day)`);
   let e5 = null; try { await asUser(who(S2), `delete from storage.objects where bucket_id = 'answers' and name = $1 returning name`, [`${id(S2)}/f0.webm`]).then(r => { if (!r.rows.length) e5 = 'nothing deleted'; }); } catch (e) { e5 = e.message; }
   res('storage: student deletes a sent recording', !e5, e5 || 'deleted');
   let e6 = null; try { await asUser(who(S6), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 300000}')`, [`${id(S6)}/ok.webm`]); } catch (e) { e6 = e.message; }

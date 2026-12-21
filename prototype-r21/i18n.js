@@ -111,3 +111,6 @@ function setLang(v) {
 }
 const langSwitch = (cls = '') => `<div class="lang-switch ${cls}" role="group" aria-label="Тіл / Язык / Language" translate="no">${Object.entries(LANGS).map(([k, name]) =>
   `<button type="button" data-act="lang" data-lang="${k}" class="${k === LANG ? 'on' : ''}" aria-pressed="${k === LANG}" lang="${k}">${k === 'kk' ? 'ҚАЗ' : k === 'ru' ? 'РУС' : 'ENG'}<span class="sr-only"> — ${name}</span></button>`).join('')}</div>`;
+// Only the dictionary of the chosen language is loaded (the Russian text is in the code itself). Written into the page while it is
+// still being read, so it runs before the next script; the version (?v=...) is the same as of this file. A language change reloads the page.
+if (LANG !== 'ru') document.write(`<script src="prototype-r21/i18n-${LANG}.js?${document.currentScript.src.split('?')[1] || ''}"><\/script>`);

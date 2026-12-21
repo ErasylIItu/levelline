@@ -14,8 +14,8 @@ for f in prototype-r21/*.js; do node --check "$f"; done
 sed -i.bak "s/v=$OLD/v=$NEW/g" index.html && rm -f index.html.bak
 echo "tags in index.html: $(grep -c "v=$NEW" index.html)"
 D="$(mktemp -d)"
-cp -r index.html _headers styles.css level-line.svg fonts media prototype-r21 "$D/"
-rm -f "$D/media/ui/login/source-instagram.jpg"
+cp -r index.html 404.html _headers styles.css level-line.svg fonts media prototype-r21 "$D/"
+rm -f "$D/media/ui/login/source-instagram.jpg" "$D"/fonts/*.ttf  # the site loads the .woff2 fonts; media/voa-* stays: a live lesson and a template use it
 npx wrangler pages deploy "$D" --project-name levelline --branch main --commit-dirty=true
 sleep 15
 echo "live tags: $(curl -s https://levelline.pages.dev/ | grep -c "v=$NEW")"

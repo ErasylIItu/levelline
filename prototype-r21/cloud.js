@@ -194,6 +194,8 @@ function cloudError(error) {
     PGRST301: 'Сессия закончилась. Войдите снова.',
     PGRST303: 'Сессия закончилась. Войдите снова.',
   })[code];
+  if (/row-level security/i.test(text)) return 'Файл не принят: достигнут лимит загрузок или нет доступа к группе. Напишите куратору.';
+  if (/Too many words/i.test(text)) return 'Словарь заполнен. Удалите лишние слова.';
   if (/Lesson already completed/i.test(text)) return 'Урок уже завершён.';
   if (/No attempts left/i.test(text)) return 'Попытки закончились — обратитесь к преподавателю.';
   if (/Final test already passed/i.test(text)) return 'Итоговый тест уже сдан.';

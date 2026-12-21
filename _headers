@@ -13,12 +13,13 @@
   Cache-Control: no-cache
 
 # r80: the code, the styles and the word base are always loaded with ?v=<version> (index.html, vocab.js),
-# so a new version is a new address and these can be kept for a year. Without this every visit asked again for 28 files.
+# so a new version is a new address. A day without questions, then the kept copy still opens at once and is checked in the background.
+# Not "immutable for a year" (r80): one bad answer during a deploy would stay in that browser for a year.
 /prototype-r21/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, stale-while-revalidate=31536000
 
 /styles.css
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, stale-while-revalidate=31536000
 
 # Pictures of the interface and fonts have no version in their address: a shorter time, then the browser asks again.
 /media/*

@@ -1,12 +1,12 @@
 /* =========================================================
    Level Line — design system
    Palette: lavender (#6925B5 primary, #EDE5FA soft, #F8F7FC background), one light theme
-   Type: Onest (text 500, headings 600, page titles 700); Playfair Display only in the hero banner
+   Type: Onest (text 500, headings 600, page titles 700); LL Banner (Playfair Display, English letters only) in the hero banner; made by tools/fonts/build.py
    Icons: one stroke family, 1.75px, sizes 16 / 18 / 20 / 24
    ========================================================= */
 /* Onest covers Latin, Russian and all Kazakh letters (Ә Ғ Қ Ң Ө Ұ Ү І Һ) in one typeface. */
-@font-face{font-family:"Onest";src:url("fonts/Onest.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:swap}
-@font-face{font-family:"Playfair Display";src:url("fonts/PlayfairDisplay.ttf") format("truetype");font-style:normal;font-weight:400 900;font-display:swap}
+@font-face{font-family:"Onest";src:url("fonts/Onest.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:"LL Banner";src:url("fonts/Banner.woff2") format("woff2");font-style:normal;font-weight:700;font-display:swap}
 :root{
   --brand:#7028C8; --primary:#7028C8; --primary-h:#5B1FA6; --on-primary:#ffffff;
   --brand-ink:#5B1FA0; --brand-soft:#EDE5FA; --brand-soft-2:#DCCBF5; --violet:#9B6DD7; --deep:#2B1B6B;
@@ -1090,7 +1090,7 @@ h1{font-size:28px;font-weight:700} h2{font-size:20px;font-weight:700} h3{font-si
 .hero-text{position:relative;z-index:3;padding:34px 48px;max-width:520px}
 .hero-kicker{font-size:15px;font-weight:700;letter-spacing:.42em;text-transform:uppercase;padding-bottom:10px;position:relative;width:max-content}
 .hero-kicker::after{content:"";position:absolute;left:0;bottom:0;width:70px;height:2px;background:#fff;border-radius:2px}
-.hero-title{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-size:56px;line-height:1.1;letter-spacing:-.01em;margin:20px 0 14px;color:#fff;text-shadow:0 2px 12px rgba(46,13,89,.35)}
+.hero-title{font-family:"LL Banner",Georgia,serif;font-weight:700;font-size:56px;line-height:1.1;letter-spacing:-.01em;margin:20px 0 14px;color:#fff;text-shadow:0 2px 12px rgba(46,13,89,.35)}
 .hero-sub{font-size:13px;font-weight:700;letter-spacing:.32em;text-transform:uppercase;display:flex;gap:18px;align-items:center}
 .hero-sub i{font-style:normal;letter-spacing:0}
 .hero-btn{display:inline-flex;align-items:center;gap:12px;height:46px;padding:0 22px;margin-top:24px;border-radius:12px;background:#fff;color:var(--primary);font-weight:700;font-size:15px;box-shadow:0 8px 20px rgba(46,13,89,.25);transition:transform .2s var(--ease),box-shadow .2s}
