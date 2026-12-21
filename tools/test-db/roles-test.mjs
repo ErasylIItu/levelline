@@ -170,7 +170,9 @@ check('the curator learns about a new answer', await version(CUR) !== v);
 // --- a student signs in from at most two devices (20261221000050_two_devices.sql)
 {
   const dev = (n, k) => ({ ...who(n), session: `00000000-0000-4000-9000-${String(n * 10 + k).padStart(12, '0')}` });
-  const check1 = (n, k) => call(dev(n, k), 'prototype_device_check', { p_label: 'Chrome · Windows ' + k });
+  // PGlite keeps now() only to the millisecond (live Postgres: microseconds); on a fast computer two sign-ins
+  // got the same created_at and the "earliest device" was a coin toss. Wait 3 ms so every sign-in time differs.
+  const check1 = async (n, k) => { await new Promise(r => setTimeout(r, 3)); return call(dev(n, k), 'prototype_device_check', { p_label: 'Chrome · Windows ' + k }); };
   check('first device: ok', await check1(S6, 1) === 'ok');
   check('second device: ok, the first still ok', await check1(S6, 2) === 'ok' && await check1(S6, 1) === 'ok');
   check('third device signs in', await check1(S6, 3) === 'ok');
