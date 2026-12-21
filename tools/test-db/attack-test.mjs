@@ -10,12 +10,20 @@ const res = (name, broken, note = '') => { out.push(`${broken ? 'BROKEN' : 'held
 const tryCall = async (w, fn, args) => { try { return { ok: true, v: await call(w, fn, args) }; } catch (e) { return { ok: false, e: `${e.code} ${e.message}`.slice(0, 120) }; } };
 const asUser = (w, sql, params) => b.as(w, tx => tx.query(sql, params));
 
-// 1. Words: how many bytes can one student push into the database?
+// 1. Words: how many bytes can one student push into the database? (r80: 200 KB a word, 10 MB a person)
 {
   const big = 'x'.repeat(290000), put = Array.from({ length: 30 }, (_, i) => ({ id: 'w' + i, en: 'a', pic: 'data:image/png;base64,' + big }));
   const r = await tryCall(who(S1), 'prototype_words_save', { p_put: put, p_drop: [] });
-  const { rows: [x] } = await db.query(`select count(*) n, sum(octet_length(data::text)) bytes from pilot_private.student_words where user_id = $1`, [id(S1)]);
-  res('words: one student stores 30 x 290 KB in one call', r.ok, `${x.n} words, ${(x.bytes / 1048576).toFixed(1)} MB stored; limit is 20000 words x 300 KB = ~5.7 GB per student`);
+  res('words: one word of 290 KB', r.ok, r.ok ? 'accepted' : r.e);
+  const mid = 'x'.repeat(190000); let saved = 0, last = '';
+  for (let i = 0; i < 6; i++) {
+    const x = await tryCall(who(S1), 'prototype_words_save', { p_put: Array.from({ length: 10 }, (_, j) => ({ id: `m${i}_${j}`, pic: mid })), p_drop: [] });
+    if (x.ok) saved++; else { last = x.e; break; }
+  }
+  const { rows: [x] } = await db.query(`select count(*) n, coalesce(sum(octet_length(data::text)), 0) bytes from pilot_private.student_words where user_id = $1`, [id(S1)]);
+  res('words: one student stores more than 10 MB (60 x 190 KB)', x.bytes > 10 * 1048576, `${x.n} words, ${(x.bytes / 1048576).toFixed(1)} MB stored ${last}`);
+  const small = await tryCall(who(S1), 'prototype_words_save', { p_put: [{ id: 'ok1', en: 'cat', kk: 'мысық' }], p_drop: [] });
+  res('words: a normal word still saves', !small.ok, small.ok ? 'saved' : small.e);
 }
 // 2. Personal settings size
 {
@@ -27,7 +35,11 @@ const asUser = (w, sql, params) => b.as(w, tx => tx.query(sql, params));
   let e1 = null; try { await asUser(who(NEW), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 15000000}')`, [`${id(NEW)}/a1.webm`]); } catch (e) { e1 = e.message; }
   res('storage: account waiting for approval uploads to answers/', !e1, e1 || 'allowed: any signed-in account, approved or not');
   let n = 0; for (let i = 0; i < 200; i++) { try { await asUser(who(S2), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 15000000}')`, [`${id(S2)}/f${i}.webm`]); n++; } catch { break; } }
-  res('storage: student uploads 200 files of 15 MB (3 GB)', n === 200, `${n} accepted, no per-person quota`);
+  res('storage: student uploads 200 files of 15 MB (3 GB)', n === 200, `${n} accepted (cap 300 MB / 60 a day)`);
+  let e5 = null; try { await asUser(who(S2), `delete from storage.objects where bucket_id = 'answers' and name = $1 returning name`, [`${id(S2)}/f0.webm`]).then(r => { if (!r.rows.length) e5 = 'nothing deleted'; }); } catch (e) { e5 = e.message; }
+  res('storage: student deletes a sent recording', !e5, e5 || 'deleted');
+  let e6 = null; try { await asUser(who(S6), `insert into storage.objects (bucket_id, name, metadata) values ('answers', $1, '{"size": 300000}')`, [`${id(S6)}/ok.webm`]); } catch (e) { e6 = e.message; }
+  res('storage: a student in a group can still upload a recording', !!e6, e6 || 'uploaded');
   let e2 = null; try { await asUser(who(S2), `insert into storage.objects (bucket_id, name) values ('answers', $1)`, [`${id(S1)}/evil.webm`]); } catch (e) { e2 = e.message; }
   res('storage: student writes into another student folder', !e2, e2 ? 'refused' : 'ALLOWED');
   let e3 = null; try { await asUser(who(S2), `insert into storage.objects (bucket_id, name) values ('lesson-media', $1)`, [`${id(S2)}/x.png`]); } catch (e) { e3 = e.message; }
@@ -60,7 +72,7 @@ const asUser = (w, sql, params) => b.as(w, tx => tx.query(sql, params));
   res('notice link javascript:', n.ok, n.ok ? 'ALLOWED' : n.e);
   let sent = 0; for (let i = 0; i < 320; i++) { const x = await tryCall(who(S1), 'prototype_notify', { p_class: 'grpA', p_users: [], p_text: 'spam ' + i, p_link: '' }); if (x.ok) sent++; }
   const { rows: [c] } = await db.query(`select count(*) n from pilot_private.notices where sender_id = $1`, [id(S1)]);
-  res('notices: student spams the curator 320 times', +c.n > 300, `${c.n} notices stored (cap 300 an hour)`);
+  res('notices: student spams the curator 320 times', +c.n > 30, `${c.n} notices stored (cap 30 an hour)`);
 }
 // 8. Roles
 {
