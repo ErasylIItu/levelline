@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Nightly copy (cron 03:00, as deploy): the database and the files (lesson videos, voice and photo answers).
 # 1. pg_dump of the whole database (custom format) + the roles
-# 2. the Storage folder (both buckets)
+# 2. the Storage folder (both buckets): files-copy.sh, once a month everything, every other night only the new files
 # 3. both encrypted with age for the owner's PUBLIC key: the server cannot read its own copies;
 #    the private key stays with the owner (README, part «Ключ копий»)
-# 4. kept here 7 days, sent to the second provider (rclone remote "copy2"), deleted there after 14 days
+# 4. database copies: kept here 7 days, sent to the second provider (rclone remote "copy2"), deleted there after 14 days;
+#    file copies: moved to the second provider, 2 months kept there (without it: this month stays here)
 # 5. a Telegram message: done with sizes, or what went wrong
 set -euo pipefail
-DOCKER=/opt/levelline/supabase-project
 OUT=/var/backups/levelline
 RECIPIENT_FILE=/etc/levelline/backup-recipient.txt     # the age public key, one line "age1..."
 STAMP=$(date +%Y-%m-%d_%H%M)
@@ -34,22 +34,22 @@ docker exec supabase-db pg_dumpall -U supabase_admin --roles-only \
   | /usr/local/bin/age -R "$RECIPIENT_FILE" > "$OUT/roles_$STAMP.sql.age"
 
 STEP="файлы"
-tar -C "$DOCKER/volumes" -cf - storage | /usr/local/bin/age -R "$RECIPIENT_FILE" > "$OUT/storage_$STAMP.tar.age"
+FILES=$(/opt/levelline/tools/files-copy.sh)
 
 STEP="проверка"
 for f in "$OUT"/*_"$STAMP".*.age; do [ -s "$f" ] || exit 5; done
-DB=$(du -h "$OUT/db_$STAMP.dump.age" | cut -f1); FILES=$(du -h "$OUT/storage_$STAMP.tar.age" | cut -f1)
+DB=$(du -h "$OUT/db_$STAMP.dump.age" | cut -f1)
 
 STEP="старые копии"
-find "$OUT" -name '*.age' -mtime +7 -delete
+find "$OUT" -maxdepth 1 -name '*.age' -mtime +7 -delete
 
 STEP="второе место"
 REMOTE="не настроено"
 if rclone listremotes 2>/dev/null | grep -q '^copy2:'; then
   rclone copy "$OUT" "copy2:levelline-backups/$(hostname)" --include "*_$STAMP.*" --retries 5 -q
-  rclone delete "copy2:levelline-backups/$(hostname)" --min-age 14d -q
+  rclone delete "copy2:levelline-backups/$(hostname)" --max-depth 1 --min-age 14d -q || true   # a key without the right to delete is safer
   REMOTE="отправлено"
 fi
 
 STEP=""
-"$NOTIFY" "✅ Ночная копия готова: база $DB, файлы $FILES, второе место: $REMOTE"
+"$NOTIFY" "✅ Ночная копия готова: база $DB (второе место: $REMOTE); файлы: $FILES"

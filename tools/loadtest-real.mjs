@@ -134,21 +134,27 @@ async function signIn(u) {
 }
 // Like the browser (20261222000100_state_lean.sql): each person keeps the lessons they got, by md5, across visits,
 // and the server sends only the changed ones. --lean 0 = the old full state every time.
-const LEAN = arg('lean', '1') !== '0', LESSON_BY_HASH = new Map();
+const LIGHT = arg('light', '1') !== '0', LEAN = arg('lean', '1') !== '0', LESSON_BY_HASH = new Map();
 async function readState(u) {
   const op = u.teacher ? 'teacher_state' : 'state';
   if (!LEAN) return rpc(u, 'prototype_state', {}, op);
-  const prev = u.have || {}, s = await rpc(u, 'prototype_state_lean', { p_have: prev }, op);
+  const prev = u.have || {}, s = await rpc(u, 'prototype_state_lean', { p_have: LIGHT ? { ...prev, '#lite': '1' } : prev }, op);
   if (!s.ok) return s;
   const lessons = s.json.lessons ||= {}, next = {};
   for (const id of s.json.lessonsKept || []) { lessons[id] = LESSON_BY_HASH.get(prev[id]); next[id] = prev[id]; }
   for (const [id, h] of Object.entries(s.json.lessonHash || {})) { next[id] = h; LESSON_BY_HASH.set(h, lessons[id]); }
   u.have = next;
+  if (s.json.light) {   // staff (20261222000500_answers_light.sql): the answers come separately, later only the changed ones
+    const whole = !u.lightAt || Date.now() - u.lightFull > u.fullEvery;
+    const d = await rpc(u, 'prototype_answers_light', whole ? {} : { p_since: u.lightAt }, whole ? 'teacher_answers_all' : 'teacher_answers_new');
+    if (!d.ok) return d;
+    u.lightAt = d.json.at; if (whole) u.lightFull = Date.now();
+  }
   return s;
 }
 // The same chain as refresh() in cloud.js.
 async function load(u) {
-  const v = await rpc(u, 'prototype_version'); const s = await readState(u);
+  const started = Date.now(), v = await rpc(u, 'prototype_version'); const s = await readState(u); u.loadMs = Date.now() - started;
   if (!s.ok) return false;
   u.mark = v.json; u.full = Date.now(); u.fullEvery = rand(12, 18) * 60000; u.cls = s.json.classes?.[0]?.id;
   if (!u.teacher) {   // like the site: a lesson the student already finished is not done again
@@ -163,7 +169,10 @@ async function load(u) {
 }
 async function poll(u) {
   if (Date.now() - u.full > u.fullEvery) return load(u);
-  const v = await rpc(u, 'prototype_version'); if (v.ok && v.json !== u.mark) await load(u);
+  const v = await rpc(u, 'prototype_version'); if (!v.ok || v.json === u.mark) return;
+  if (LIGHT && u.teacher && Date.now() - u.full < Math.min(180000, u.loadMs * 20)) return;   // like changed() in cloud.js
+  if (LIGHT && !u.teacher) { u.later ||= Date.now() + rand(0, 40000); return; }               // like sync() in main.js: spread over 40 s
+  await load(u);
 }
 
 /* ---------- a student works through the exercises ---------- */
@@ -208,7 +217,7 @@ function* work(u) {
     else if (rules.length) yield ['submit', { ...base, p_value: {} }];
     else touched = false;
     if (touched) {
-      u.done++; u.teacherOf.answered.push({ p_exercise: ex, p_student: u.id });
+      u.done++; u.teacherOf.answered.push({ p_exercise: ex, p_student: u.id, p_class: u.cls, lesson });
       yield ['save_personal', { p_content: { activity: { [new Date().toISOString().slice(0, 10)]: u.done } } }];
       // About every fourth exercise the student adds a few words to «Сөздік»: only the new words are sent.
       if (Math.random() < 0.25) yield ['words_save', { p_put: newWords(u, lesson), p_drop: [] }];
@@ -229,12 +238,17 @@ async function person(u, arriveAt) {
   while (!stop && Date.now() < end) {
     const now = Date.now();
     if (now >= u.next.refresh) { if (!await refresh(u)) u.next.refresh = Date.now() + 30000; }
-    if (now >= u.next.poll) { u.next.poll = now + POLL; await poll(u); }
+    if (u.later && now >= u.later) { u.later = 0; u.next.poll = Date.now() + POLL; await load(u); }
+    else if (now >= u.next.poll && !u.later) { u.next.poll = now + POLL; await poll(u); }
     if (now >= u.next.act) {
       if (u.teacher) {
         u.next.act = now + rand(30000, 90000);
         const a = u.answered[Math.floor(Math.random() * u.answered.length)];
-        if (a) await rpc(u, 'prototype_comment', { p_class: u.cls, ...a, p_text: 'Good job! Check the second sentence.' });
+        if (a) {
+          const { lesson, ...at } = a;
+          if (LIGHT && lesson) await rpc(u, 'prototype_lesson_answers', { p_class: a.p_class || u.cls, p_lesson: lesson }, 'teacher_opens_lesson');
+          await rpc(u, 'prototype_comment', { p_class: u.cls, ...at, p_text: 'Good job! Check the second sentence.' });
+        }
       } else if (PLAN) {
         const step = steps.next(last);
         if (step.done) u.next.act = Infinity; // everything is done: the page just stays open

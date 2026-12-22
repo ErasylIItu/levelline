@@ -25,4 +25,15 @@ Q="select (select count(*) from auth.users)||'/'||(select count(*) from auth.ide
 LIVE=$(docker exec supabase-db psql -U postgres -d postgres -Atc "$Q")
 COPY=$(docker exec "$NAME" psql -U supabase_admin -d postgres -Atc "$Q")
 [ "$LIVE" = "$COPY" ] || { "$NOTIFY" "❌ Копия восстановилась не вся: живая база $LIVE, копия $COPY (аккаунты/входы/файлы/работы/уроки/ответы/ученики)"; exit 7; }
-"$NOTIFY" "✅ Копия восстанавливается: аккаунты/входы/файлы/работы/уроки/ответы/ученики = $COPY"
+# The files: 1) every file the database knew before the last copy is named in this month's archives (none was missed);
+# 2) copy and restore really work, types of files included, on made-up files in a temporary folder.
+CHAIN=$(find /var/backups/levelline/files -mindepth 1 -maxdepth 1 -type d -name '20*' | sort | tail -1)
+[ -n "$CHAIN" ] || { "$NOTIFY" "❌ Копии файлов нет"; exit 8; }
+LAST=$(date -u -d "@$(( $(stat -c %Y "$CHAIN/state.snar") - 7200 ))" +%FT%TZ)   # 2 h back: the copy itself takes time
+docker exec supabase-db psql -U postgres -d postgres -Atc "select 'storage/stub/stub/'||bucket_id||'/'||name||'/'||version from storage.objects where version is not null and coalesce(updated_at, created_at) < '$LAST'" | sort > "$TMP/known"
+zcat "$CHAIN"/*.list.gz | sort -u > "$TMP/copied"
+MISSED=$(comm -23 "$TMP/known" "$TMP/copied" | wc -l)
+[ "$MISSED" = 0 ] || { "$NOTIFY" "❌ В копиях нет $MISSED файлов из $(wc -l < "$TMP/known")"; exit 9; }
+/opt/levelline/tools/files-copy-test.sh > "$TMP/files-test" 2>&1 || { "$NOTIFY" "❌ Проверка копий файлов: $(grep -m1 BAD "$TMP/files-test" || tail -1 "$TMP/files-test")"; exit 10; }
+
+"$NOTIFY" "✅ Копия восстанавливается (файлов в копиях: $(wc -l < "$TMP/known"), пропущенных нет): аккаунты/входы/файлы/работы/уроки/ответы/ученики = $COPY"
