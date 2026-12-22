@@ -1,0 +1,45 @@
+Run k1: 1000 students, 10 teachers, 150 min, arriving over 10 min
+[0-5 min] in 498 | sign_in_try 509 85/104/134ms | sign_in 509 85/104/134ms | version 4465 9/24/58ms | state 540 169/206/280ms | terms 663 7/13/29ms | device_check 663 9/14/47ms | access_status 663 7/11/21ms | setup_plan 1 28/28/28ms | teacher_state 123 712/931/1070ms | video 48 34/50/65ms | gap_text_try 2616 11/22/55ms | item_try 1543 11/22/68ms | save_personal 2849 10/19/68ms | submit 1163 9/16/35ms | words_save 696 10/19/41ms | comment 44 12/17/26ms | gap_try 1314 11/24/68ms | retry_try 265 10/17/33ms | voice_upload 373 28/41/60ms
+[5-10 min] in 999 | version 11887 13/36/122ms | item_try 3481 16/40/119ms | gap_try 5428 17/43/103ms | save_personal 5294 14/38/123ms | state 550 173/222/320ms | terms 697 8/17/49ms | device_check 697 9/21/46ms | access_status 697 7/14/37ms | gap_text_try 9806 18/44/110ms | words_save 1355 12/33/95ms | retry_try 769 13/41/132ms | submit 2037 10/27/121ms | voice_upload 904 29/55/125ms | sign_in_try 500 88/114/153ms | sign_in 500 88/114/153ms | teacher_state 148 724/821/916ms | video 52 37/277/328ms | comment 50 17/44/48ms | finish 28 15/38/41ms
+[10-15 min] in 1000 | version 15226 13/48/17861ms ERR 29 | gap_try 9618 18/50/17862ms ERR 22 | item_try 3282 17/49/17848ms ERR 7 | terms 250 8/18/17985ms ERR 1 | gap_text_try 14089 18/52/17979ms ERR 33 | device_check 250 8/19/55ms | sign_in_try 1 109/109/109ms | sign_in 1 109/109/109ms | save_personal 3887 15/45/17857ms ERR 6 | access_status 250 7/14/44ms | state 102 86/131/201ms | submit 1537 11/29/499ms | retry_try 502 15/46/17859ms ERR 1 | words_save 988 11/35/17822ms ERR 1 | voice_upload 998 29/55/102ms | teacher_state 147 716/786/1539ms | finish 86 12/32/44ms | comment 49 15/47/76ms | video 58 61/304/371ms
+[15-20 min] in 1000 | gap_text_try 11755 19/982/10078ms ERR 20 | gap_try 11937 18/530/10040ms ERR 18 | item_try 2615 18/726/10035ms ERR 4 | version 16164 15/2588/10131ms ERR 88 | save_personal 3078 16/766/10039ms ERR 7 | words_save 807 12/843/9352ms | submit 1131 12/711/10040ms ERR 2 | retry_try 367 16/569/10025ms ERR 1 | voice_upload 748 28/64/113ms | teacher_state 149 734/3234/7447ms | terms 1235 569/8016/10047ms ERR 37 | device_check 1235 635/7207/10054ms ERR 27 | access_status 1235 704/6817/10059ms ERR 28 | video 134 57/314/639ms | teacher_saves_lesson 10 28/519/519ms | state 1124 1071/8850/10241ms ERR 38 | finish 194 12/913/6704ms | comment 48 17/2455/10012ms ERR 1
+DONE stopped by hand
+┌─────────┬────────────────────────┬───────┬─────┬─────┬──────┬───────┬───────┬────────┬──────────────────────────────────────────────┐
+│ (index) │ op                     │ count │ bad │ p50 │ p95  │ p99   │ max   │ mb     │ errors                                       │
+├─────────┼────────────────────────┼───────┼─────┼─────┼──────┼───────┼───────┼────────┼──────────────────────────────────────────────┤
+│ 0       │ 'sign_in_try'          │ 1010  │ 0   │ 86  │ 109  │ 126   │ 153   │ 2      │ '{}'                                         │
+│ 1       │ 'sign_in'              │ 1010  │ 0   │ 86  │ 109  │ 126   │ 153   │ 0      │ '{}'                                         │
+│ 2       │ 'version'              │ 50515 │ 117 │ 13  │ 238  │ 4288  │ 17861 │ 0.3    │ '{"network ETIMEDOUT":29,"504 PGRST003":88}' │
+│ 3       │ 'state'                │ 2326  │ 38  │ 199 │ 6073 │ 10013 │ 10241 │ 1564.8 │ '{"504 PGRST003":38}'                        │
+│ 4       │ 'terms'                │ 2882  │ 38  │ 10  │ 5124 │ 10012 │ 17985 │ 0      │ '{"network ETIMEDOUT":1,"504 PGRST003":37}'  │
+│ 5       │ 'device_check'         │ 2882  │ 27  │ 11  │ 4414 │ 9925  │ 10054 │ 0      │ '{"504 PGRST003":27}'                        │
+│ 6       │ 'access_status'        │ 2882  │ 28  │ 8   │ 4441 │ 9844  │ 10059 │ 0      │ '{"504 PGRST003":28}'                        │
+│ 7       │ 'setup_plan'           │ 1     │ 0   │ 28  │ 28   │ 28    │ 28    │ 0.3    │ '{}'                                         │
+│ 8       │ 'teacher_state'        │ 594   │ 0   │ 721 │ 937  │ 3531  │ 7447  │ 2773.4 │ '{}'                                         │
+│ 9       │ 'video'                │ 320   │ 0   │ 47  │ 309  │ 396   │ 639   │ 402.5  │ '{}'                                         │
+│ 10      │ 'gap_text_try'         │ 40249 │ 53  │ 18  │ 61   │ 2485  │ 17979 │ 37.9   │ '{"network ETIMEDOUT":33,"504 PGRST003":20}' │
+│ 11      │ 'item_try'             │ 11449 │ 11  │ 15  │ 48   │ 1481  │ 17848 │ 5.8    │ '{"network ETIMEDOUT":7,"504 PGRST003":4}'   │
+│ 12      │ 'save_personal'        │ 15682 │ 13  │ 13  │ 43   │ 1151  │ 17857 │ 0      │ '{"network ETIMEDOUT":6,"504 PGRST003":7}'   │
+│ 13      │ 'submit'               │ 6036  │ 2   │ 10  │ 31   │ 694   │ 10040 │ 1.6    │ '{"504 PGRST003":2}'                         │
+│ 14      │ 'words_save'           │ 3995  │ 1   │ 11  │ 37   │ 890   │ 17822 │ 0      │ '{"network ETIMEDOUT":1}'                    │
+│ 15      │ 'comment'              │ 199   │ 1   │ 13  │ 55   │ 2633  │ 10012 │ 0      │ '{"504 PGRST003":1}'                         │
+│ 16      │ 'gap_try'              │ 30854 │ 40  │ 17  │ 60   │ 2569  │ 17862 │ 20.3   │ '{"network ETIMEDOUT":22,"504 PGRST003":18}' │
+│ 17      │ 'retry_try'            │ 1987  │ 2   │ 13  │ 43   │ 1091  │ 17859 │ 0.3    │ '{"network ETIMEDOUT":1,"504 PGRST003":1}'   │
+│ 18      │ 'voice_upload'         │ 3146  │ 0   │ 29  │ 56   │ 77    │ 125   │ 737.9  │ '{}'                                         │
+│ 19      │ 'finish'               │ 343   │ 0   │ 12  │ 58   │ 2041  │ 6704  │ 0      │ '{}'                                         │
+│ 20      │ 'teacher_saves_lesson' │ 10    │ 0   │ 28  │ 519  │ 519   │ 519   │ 0      │ '{}'                                         │
+└─────────┴────────────────────────┴───────┴─────┴─────┴──────┴───────┴───────┴────────┴──────────────────────────────────────────────┘
+{
+  'access_status 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'gap_try 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'version 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'state 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'device_check 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'gap_text_try 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'terms 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'comment 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'retry_try 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'save_personal 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'item_try 504 PGRST003': 'Timed out acquiring connection from connection pool.',
+  'submit 504 PGRST003': 'Timed out acquiring connection from connection pool.'
+}
