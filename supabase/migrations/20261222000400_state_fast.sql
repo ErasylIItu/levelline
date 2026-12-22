@@ -1,4 +1,4 @@
--- 2026-12-22: on the trial server only. NOT applied to the live database yet (needs the owner's yes).
+-- 2026-12-22. LIVE since 2026-12-23 (r82): there the table part went as state_fast, the functions together with answers_light.
 -- Load test 2026-12-22, 1000 students: when a teacher saves a lesson, every open page loads the state again within 20 s.
 -- prototype_state_lean built all 83 lessons (1.6 MB) and their md5 each time only to find that nothing had changed: ~105 ms of
 -- processor time a student, 1000 students at once = processor at 99 % for 50 s and refusals (504).

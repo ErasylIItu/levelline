@@ -1,4 +1,4 @@
--- 2026-12-22: NOT applied to the live database yet (needs the owner's yes).
+-- 2026-12-22. LIVE since 2026-12-23 (r82).
 -- The page of an admin or a curator got every answer of every student in full, again after every change: measured on the trial
 -- server with 1000 students in one workspace 174 MB and 19 s, while the database stops a request after 8 s.
 -- The lists, counters and the review centre need only the outcome of an answer: right or wrong, time, attempt, returned or not.
