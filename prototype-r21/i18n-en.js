@@ -441,6 +441,7 @@ L10N.en = {
  "Загружаем аудио…": "Uploading the audio…",
  "Загружаем видео… Это может занять минуту.": "Uploading the video… This may take a minute.",
  "Загружаем картинку…": "Uploading the picture…",
+ "Это займёт несколько секунд.": "This will take a few seconds.",
  "Загружаем ответы…": "Loading the answers…",
  "Загружаем фото…": "Uploading the photo…",
  "Загрузите PDF или вставьте ссылку": "Upload a PDF or paste a link",

@@ -246,20 +246,21 @@ function timedFetch(input, init = {}) {
 const sameData = value => JSON.stringify(value, (_, x) => x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
 
-/* The Supabase library comes from a CDN. If one CDN is slow or blocked, try the next one. */
-const SUPABASE_CDNS = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm',
-  'https://esm.sh/@supabase/supabase-js@2.102.0?bundle',
-];
+/* The Supabase library lies with our own files: dist/umd/supabase.js of the npm package @supabase/supabase-js 2.102.0 (MIT),
+   not changed by us. A new version: tools/vendor/supabase-js.sh <version> (it also says what to change here). */
+const SUPABASE_FILE = 'prototype-r21/supabase-js-2.102.0.js';
 const withTimeout = (promise, ms, code = 'request_timeout') => Promise.race([promise,
   new Promise((_, reject) => setTimeout(() => reject({ code, message: 'timeout' }), ms))]);
 async function loadSupabase() {
   let last;
-  for (const url of SUPABASE_CDNS) {
-    try { return await withTimeout(import(url), 12000); }
-    catch (error) { last = error; console.warn('Supabase library failed from', url, error); }
+  for (let attempt = 0; attempt < 2 && !window.supabase; attempt++) {
+    const tag = document.createElement('script');
+    try {
+      await withTimeout(new Promise((ok, no) => { tag.src = SUPABASE_FILE + (attempt ? '?again' : ''); tag.onload = ok; tag.onerror = no; document.head.append(tag); }), 20000);
+    } catch (error) { last = error; tag.remove(); console.warn('Supabase library did not load', error); }
   }
-  throw last || { code: 'request_timeout' };
+  if (!window.supabase) throw last?.code ? last : { code: 'request_timeout' };
+  return window.supabase;
 }
 
 async function openCloud() {
@@ -269,7 +270,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -280,6 +281,61 @@ async function openCloud() {
     for (const [k, v] of Object.entries(data.answers || {})) if (!(k in state.answers)) state.answers[k] = v;
     for (const [k, v] of Object.entries(data.comments || {})) if (!(k in state.comments)) state.comments[k] = v;
     state.coldLessons = (state.coldLessons || []).filter(x => x !== key);
+  }
+  /* Light answers (20261222000500_answers_light.sql): an admin or a curator gets the outcome of every answer without its text,
+     the first time all of them, later only the changed ones. LA keeps them between refreshes; S.answers is the same object.
+     The full answers of a lesson are loaded when the lesson is opened (loadLesson) and then stay in coldLoaded. */
+  let light = false, loadMs = 0, LA = null, lightCount = 0;
+  const openLite = a => { if (typeof a.i === 'string') { a.items = [...a.i].map(x => x === '1'); delete a.i; } a.lite = true; return a; };
+  async function readLight(state) {
+    light = !!state.light; delete state.light;
+    if (!light) { LA = null; return; }
+    if (LA?.actor !== state.actor || LA.desk !== state.desk || Date.now() - LA.fullAt > fullEvery || !await freshLight(state)) await wholeLight(state);
+    Object.assign(state, { answers: LA.answers, comments: LA.comments, lessonCompletions: LA.done, coldLessons: [...LA.cold], lessonSummary: LA.summary });
+  }
+  async function wholeLight(state) {
+    const d = await rpc('prototype_answers_light', {}), answers = {}, done = {};
+    const each = (tree, fn) => { for (const cid in tree) for (const sid in tree[cid]) for (const id in tree[cid][sid]) fn(`${sid}|${cid}|${id}`, tree[cid][sid][id]); };
+    each(d.lite, (k, a) => { answers[k] = openLite(a); });
+    each(d.done, (k, at) => { done[k] = { at }; });
+    LA = { actor: state.actor, desk: state.desk, answers, comments: d.comments, done, cold: d.coldLessons, summary: d.lessonSummary, at: d.at, count: d.count, doneCount: d.doneCount, fullAt: Date.now(), rev: ++lightCount };
+  }
+  // Only what has changed. false = something was deleted, or an old lesson is in use again: everything has to be read once more.
+  async function freshLight(state) {
+    const d = await rpc('prototype_answers_light', { p_since: LA.at });
+    const cold = new Set(LA.cold), coldEx = new Set(LA.cold.flatMap(key => { const [cid, lid] = key.split('|'); return (state.lessons[lid]?.sections || []).flatMap(s => s.ex.map(e => `${cid}|${e.id}`)); }));
+    let news = false;
+    const after = k => k.slice(k.indexOf('|') + 1);
+    if (Object.keys(d.lite).some(k => coldEx.has(after(k))) || Object.keys(d.done).some(k => cold.has(after(k)) && !LA.done[k])) return false;
+    for (const [k, a] of Object.entries(d.lite)) {
+      if (!LA.answers[k]) LA.count++;
+      openLite(a);
+      if (!sameAnswer(LA.answers[k], a)) { LA.answers[k] = a; news = true; }   // the full answer loaded earlier stays when nothing changed
+      if (JSON.stringify(LA.comments[k]) !== JSON.stringify(d.comments[k])) { news = true; if (d.comments[k]) LA.comments[k] = d.comments[k]; else delete LA.comments[k]; }
+    }
+    for (const [k, at] of Object.entries(d.done)) if (!LA.done[k]) { LA.doneCount++; LA.done[k] = { at }; news = true; }
+    LA.at = d.at; if (news) LA.rev = ++lightCount;   // the page is drawn again only when something is new
+    return LA.count === d.count && LA.doneCount === d.doneCount;
+  }
+  const lessonKeys = (state, cid, lid) => {
+    const people = state.classes.find(c => c.id === cid)?.students || [];
+    return (state.lessons[lid]?.sections || []).flatMap(s => s.ex.flatMap(e => people.map(sid => `${sid}|${cid}|${e.id}`)));
+  };
+  const sameAnswer = (a, b) => !!a && !!b && a.at === b.at && a.ok === b.ok && (a.tries || 0) === (b.tries || 0) && (a.n || 1) === (b.n || 1) && !a.redo === !b.redo && !a.ai === !b.ai && !a.partial === !b.partial;
+  // Do the full answers loaded earlier still match what the server has now?
+  const stillFull = (state, key, data) => { const [cid, lid] = key.split('|'); return lessonKeys(state, cid, lid).every(k => !state.answers[k] && !data.answers?.[k] || sameAnswer(state.answers[k], data.answers?.[k])); };
+  const fillFull = (state, data) => { for (const [k, v] of Object.entries(data.answers || {})) if (state.answers[k]?.lite || !(k in state.answers)) state.answers[k] = v; };
+  const onScreen = key => { const [cid, lid] = key.split('|'); return location.hash.startsWith(`#/t/view/${cid}/${lid}`); };
+  // Before a fresh state is shown: the open lesson gets its new full answers, other outdated ones are forgotten.
+  async function renewFull(state) {
+    if (!light) return;
+    for (const [key, data] of [...coldLoaded]) {
+      if ((state.coldLessons || []).includes(key) || stillFull(state, key, data)) continue;
+      coldLoaded.delete(key);
+      if (!onScreen(key)) continue;
+      const [cid, lid] = key.split('|');
+      try { coldLoaded.set(key, await rpc('prototype_lesson_answers', { p_class: cid, p_lesson: lid })); } catch { /* the page asks again */ }
+    }
   }
   const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('level-line-sync') : null;
   const rpc = async (method, args) => {
@@ -342,7 +398,7 @@ async function openCloud() {
     if (!leanOk) return rpc('prototype_state');
     const have = await keptLessons();
     let state;
-    try { state = await rpc('prototype_state_lean', { p_have: Object.fromEntries([...have].map(([id, row]) => [id, row.h])) }); }
+    try { state = await rpc('prototype_state_lean', { p_have: { ...Object.fromEntries([...have].map(([id, row]) => [id, row.h])), '#lite': '1' } }); }
     catch (error) {
       if (error?.code !== 'PGRST202' && error?.status !== 404) throw error;
       leanOk = false;
@@ -396,9 +452,9 @@ async function openCloud() {
     rememberWords(next.words?.[actor] || []);
     delete next.personal;
     for (const [key, data] of coldLoaded) {
-      if ((next.coldLessons || []).includes(key)) mergeCold(next, key, data); else coldLoaded.delete(key);
+      if ((next.coldLessons || []).includes(key)) mergeCold(next, key, data); else if (light) fillFull(next, data); else coldLoaded.delete(key);
     }
-    if (JSON.stringify(S) !== JSON.stringify(next)) S = next;
+    if (light || JSON.stringify(S) !== JSON.stringify(next)) S = next;
   }
 
   const deadSession = error => ['42501', 'PGRST301', 'PGRST303', 'bad_jwt', 'session_not_found', 'session_expired',
@@ -407,7 +463,7 @@ async function openCloud() {
   async function dropSession() {
     try { await client.auth.signOut({ scope: 'local' }); } catch {}
     actor = null; requestedRole = null; accessWait = false; access = { requests: [], links: [] }; conflict = false; S = cloudBlank(); saveSettled();
-    sessionEnded = true; seenMark = null; coldLoaded.clear(); forgetLessons();
+    sessionEnded = true; seenMark = null; coldLoaded.clear(); LA = null; forgetLessons();
     savedWork = null; savedPersonal = ''; savedWords = new Map();
   }
 
@@ -422,7 +478,12 @@ async function openCloud() {
     let mark;
     try { mark = await rpc('prototype_version'); }
     catch (error) { if (deadSession(error)) return true; throw error; }
-    return mark !== seenMark || Date.now() - lastFull > fullEvery;
+    if (seenMark === null) return true;
+    const since = Date.now() - lastFull;
+    if (mark === seenMark) return since > fullEvery;
+    // A big workspace takes longer to load, so it is loaded less often: at most 1/20 of the time, never later than 3 minutes.
+    if (light && since < Math.min(180000, loadMs * 20)) return false;
+    return light ? true : 'later';   // a student: the page loads the news a little later, not together with everybody
   }
 
   async function refresh() {
@@ -437,7 +498,8 @@ async function openCloud() {
       let mark = null;
       try { mark = await rpc('prototype_version'); } catch {}
       let state;
-      try { state = await readState(); }
+      const started = Date.now();
+      try { state = await readState(); await readLight(state); loadMs = Date.now() - started; await renewFull(state); }
       catch (error) {
         // The account was deleted, its email is not confirmed, or the token is broken:
         // check with the server and, if so, forget the session instead of hanging.
@@ -705,10 +767,13 @@ async function openCloud() {
     loadLesson(cid, lid) {
       const key = `${cid}|${lid}`;
       if (!coldLoading.has(key)) coldLoading.set(key, rpc('prototype_lesson_answers', { p_class: cid, p_lesson: lid })
-        .then(data => { coldLoaded.set(key, data); mergeCold(S, key, data); })
+        .then(data => { coldLoaded.set(key, data); if (light) fillFull(S, data); mergeCold(S, key, data); })
         .finally(() => coldLoading.delete(key)));
       return coldLoading.get(key);
     },
+    lightRev: () => light ? LA.rev : 0,
+    // The lesson page needs the full answers of this lesson, and they are not here yet.
+    needsFull: (cid, lid) => light && !coldLoaded.has(`${cid}|${lid}`),
     settled: () => saving.catch(() => {}),
     async setCurator(cid, email) {
       await persist();

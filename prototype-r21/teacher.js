@@ -547,9 +547,10 @@ function moveExModal(l, ex) {
 /* ---------- teacher: lesson in class — answers per student, comments ---------- */
 function viewTClassLesson(cid, lid, q) {
   const c = cls_(cid), l = lessonOf(lid); if (!c || !l) return emptyBox('inbox', 'Не найдено', '');
-  if (isCold(cid, lid)) {
+  const cold = isCold(cid, lid);
+  if (cold || LL_CLOUD && Cloud.needsFull(cid, lid)) {
     Cloud.loadLesson(cid, lid).then(() => render(), error => toast(cloudError(error), 'err'));
-    return `${crumbs([...groupCrumbs(c), [c.title, '#/t/class/' + cid], [l.title]])}${emptyBox('clock', 'Загружаем ответы…', 'В этом уроке давно не было активности, поэтому ответы загружаются отдельно.')}`;
+    return `${crumbs([...groupCrumbs(c), [c.title, '#/t/class/' + cid], [l.title]])}${emptyBox('clock', 'Загружаем ответы…', cold ? 'В этом уроке давно не было активности, поэтому ответы загружаются отдельно.' : 'Это займёт несколько секунд.')}`;
   }
   const sid = q.as || ''; const st = sid ? userById(sid) : null;
   const picker = `<div class="toc"><div class="toc-head">${I('users', 's16')} Чьи ответы смотреть</div><a class="toc-item ${!sid ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}"><span class="n">${I('eye', 's16')}</span><span class="grow">Урок с ответами</span></a>${c.students.map(x => { const u = userById(x); const s = lessonStats(l, x, cid); const pend = pendingAnswers().filter(p => p.sid === x && p.l.id === lid && p.c.id === cid).length; return `<a class="toc-item ${sid === x ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}&as=${x}">${avatar(u, 'sm')}<span class="grow">${esc(u.name)}<span class="xs muted" style="display:block;font-weight:500">${s.pct}% выполнено</span></span>${pend ? `<span class="badge warn" title="Ждут комментария">${pend}</span>` : ''}</a>`; }).join('') || '<p class="small muted" style="padding:6px 10px">В группе нет студентов</p>'}</div>`;

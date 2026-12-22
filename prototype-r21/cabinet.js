@@ -65,6 +65,16 @@ const lstBadge = st => `<span class="badge ${LST[st][1]}">${LST[st][0]}</span>`;
 
 /* ---------- progress and lagging ---------- */
 const DAY = 864e5;
+// The answers of one student without going through everybody's: a page with 1000 students asks 1000 times in a row.
+let BY_STUDENT = { map: new Map(), of: null, at: 0 };
+function answersOf(sid) {
+  if (BY_STUDENT.of !== S.answers || performance.now() - BY_STUDENT.at > 1000) {
+    const map = new Map();
+    for (const k in S.answers || {}) { const id = k.slice(0, k.indexOf('|')), list = map.get(id); if (list) list.push(k); else map.set(id, [k]); }
+    BY_STUDENT = { map, of: S.answers, at: performance.now() };
+  }
+  return (BY_STUDENT.map.get(sid) || []).filter(k => S.answers[k]).map(k => [k, S.answers[k]]);
+}
 function studentProgress(sid) {
   const info = termInfo(sid), lessons = [];
   let total = 0, done = 0, due = 0, okN = 0, autoN = 0, last = 0, redoLate = 0;
@@ -73,8 +83,7 @@ function studentProgress(sid) {
     if (+c.perWeek > 0 && !info.none) due += Math.min(list.length, Math.floor(activeDays(info) * +c.perWeek / 7));
     for (const cl of list) { const st = lessonStatus(c, cl, sid); total++; if (st === 'check' || st === 'done') done++; lessons.push({ c, cl, st }); }
   }
-  for (const [k, a] of Object.entries(S.answers || {})) {
-    if (!k.startsWith(sid + '|') || !a) continue;
+  for (const [k, a] of answersOf(sid)) {
     last = Math.max(last, +a.at || 0);
     if (!a.partial && typeof a.ok === 'boolean') { autoN++; if (a.ok) okN++; }
     if (a.redo && workHours(S.comments?.[k]?.at || a.at) >= 48) redoLate++;

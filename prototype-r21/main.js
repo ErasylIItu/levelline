@@ -608,11 +608,14 @@ i18nStart();
       clearTimeout(slow);
       cloudReady = true;
       render();
-      const seen = () => JSON.stringify([S.classes, S.lessons, S.answers, S.comments, S.lessonCompletions, S.notices, S.requests, S.admins, S.pending, me()?.role]);
+      const seen = () => JSON.stringify([S.classes, S.lessons, ...(Cloud.lightRev() ? [Cloud.lightRev()] : [S.answers, S.comments, S.lessonCompletions]), S.notices, S.requests, S.admins, S.pending, me()?.role]);
       const sync = async () => {
         if (!me() || document.hidden || lsort || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
         const before = seen();
-        if (await Cloud.changed()) {
+        const news = await Cloud.changed();
+        if (news) {
+          // When a teacher saves a lesson, every student has news in the same moment: load them spread over 40 s.
+          if (news === 'later') { await new Promise(r => setTimeout(r, Math.random() * 40000)); if (!me() || document.hidden || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.activeElement?.matches('input,textarea,select')) return true; }
           await Cloud.refresh();
           if (before !== seen()) render();
         }
