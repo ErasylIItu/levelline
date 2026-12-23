@@ -134,7 +134,7 @@ async function signIn(u) {
 }
 // Like the browser (20261222000100_state_lean.sql): each person keeps the lessons they got, by md5, across visits,
 // and the server sends only the changed ones. --lean 0 = the old full state every time.
-const LIGHT = arg('light', '1') !== '0', LEAN = arg('lean', '1') !== '0', LESSON_BY_HASH = new Map();
+const PARTS = arg('parts', '1') !== '0', LIGHT = arg('light', '1') !== '0', LEAN = arg('lean', '1') !== '0', LESSON_BY_HASH = new Map();
 async function readState(u) {
   const op = u.teacher ? 'teacher_state' : 'state';
   if (!LEAN) return rpc(u, 'prototype_state', {}, op);
@@ -146,6 +146,13 @@ async function readState(u) {
   u.have = next;
   if (s.json.light) {   // staff (20261222000500_answers_light.sql): the answers come separately, later only the changed ones
     const whole = !u.lightAt || Date.now() - u.lightFull > u.fullEvery;
+    if (whole && PARTS) {   // 20261223000100_answers_part.sql: group by group, about 120 students in one request
+      const parts = []; let size = Infinity, at = Infinity;
+      for (const c of s.json.classes) { if (size + c.students.length > 120) { parts.push([]); size = 0; } parts.at(-1).push(c.id); size += c.students.length; }
+      for (const ids of parts) { const d = await rpc(u, 'prototype_answers_part', { p_groups: ids }, 'teacher_answers_part'); if (!d.ok) return d; at = Math.min(at, d.json.at); }
+      u.lightAt = at; u.lightFull = Date.now();
+      return s;
+    }
     const d = await rpc(u, 'prototype_answers_light', whole ? {} : { p_since: u.lightAt }, whole ? 'teacher_answers_all' : 'teacher_answers_new');
     if (!d.ok) return d;
     u.lightAt = d.json.at; if (whole) u.lightFull = Date.now();

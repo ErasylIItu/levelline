@@ -156,6 +156,7 @@ function viewClass(cid, q) {
   const tab = tabs.some(x => x[0] === q.tab) ? q.tab : 'overview';
   const head = `${crumbs([...groupCrumbs(c), [c.title]])}<div class="row gap-l mb">${coverEl(c, 'lg')}<div class="grow"><h1 translate="no">${esc(c.title)}</h1><div class="row wrap gap-s mt-s">${edit ? curatorBadge(c) : ''}<span class="badge">${I('users')} ${nStudents(c.students.length)}</span><span class="badge">${I('book')} ${nLessons(c.lessons.length)}</span></div></div></div>
     <div class="tabs" role="tablist">${tabs.map(([k, ic, l]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/class/${cid}?tab=${k}" role="tab">${I(ic, 's16')} ${l}</a>`).join('')}</div>`;
+  if (tab !== 'settings' && partsLoading(cid)) return head + partsBox(cid);
   if (tab === 'path') return head + classPathTeacher(c);
   if (tab === 'students') return head + groupStudents(c);
   if (tab === 'settings') return head + groupSettings(c);

@@ -21,10 +21,28 @@ BOTTOM.curator = BOTTOM.teacher;
 function navCount(n) {
   const u = me();
   if (n[0] === '#/t/team') return (S.requests || []).length + (LL_CLOUD ? (Cloud.access?.().requests || []).length : 0);
-  if (isStaff(u) && n[0] === '#/t/messages') return pendingAnswers(u).length + coldWaiting(u);
+  if (isStaff(u) && n[0] === '#/t/messages') return partsLoading() ? '…' : pendingAnswers(u).length + coldWaiting(u);
   if (u.role === 'student' && n[0] === '#/s/messages') return unreadComments(u);
   if (u.role === 'student' && n[0] === '#/s/words') return dueWords(u).length;
   return 0;
+}
+/* The answers of a big workspace come group by group (cloud.js). Until a group is here, the pages that count its answers show
+   that they are loading; the pages about all groups wait for all of them. */
+const partsLoading = cid => LL_CLOUD && !!Cloud?.answersLoading?.(cid);
+function partsBox(cid = '') {
+  if (cid) Cloud.wantGroup(cid);
+  return `<div data-parts="${esc(cid)}">${emptyBox('clock', 'Загружаем ответы…', 'Это займёт несколько секунд.')}</div>`;
+}
+// Pages that wait as a whole. Home, a group and a lesson of a group show their own part (viewTHome, viewClass, viewTClassLesson).
+const waitsForAll = p => p[0] === 't' && ['students', 'review', 'rating', 'course', ...(canEdit() ? [] : ['classes'])].includes(p[1]);
+const pageBusy = () => lsort || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select');
+let partsTimer = 0;
+function partsArrived() {
+  clearTimeout(partsTimer);
+  BY_STUDENT.of = null;
+  const ready = $$('[data-parts]').filter(el => !partsLoading(el.dataset.parts));
+  if (!ready.length) return;
+  if (pageBusy()) partsTimer = setTimeout(partsArrived, 1000); else render();
 }
 const compactMenu = matchMedia('(max-width:960px)');
 function sidebarExpanded() {
@@ -48,7 +66,7 @@ function shell(content, opts = {}) {
   const u = me(), r = route(), path = r.parts.join('/');
   const unread = bells(u).filter(n => !n.read).length;
   const isOn = n => n[3].split('|').some(p => path.startsWith(p));
-  const item = n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = isOn(n), cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых">${cnt}</span>` : ''}</a>`; };
+  const item = n => { if (n === '-') return '<div class="nav-sep"></div>'; const on = isOn(n), cnt = navCount(n); return `<a class="nav-item ${on ? 'on' : ''}" href="${n[0]}" ${on ? 'aria-current="page"' : ''}>${I(n[1])}<span>${n[2]}</span>${cnt ? `<span class="count" aria-label="${cnt} новых"${cnt === '…' ? ' data-parts=""' : ''}>${cnt}</span>` : ''}</a>`; };
   const expanded = sidebarExpanded();
   const first = esc(u.name.split(' ')[0] || u.name);
   const bottom = BOTTOM[u.role].map(h => NAV[u.role].find(n => n !== '-' && n[0] === h)).filter(Boolean);
@@ -408,7 +426,8 @@ function render() {
   if ((p[0] === 't' && !isStaff(u)) || (p[0] === 's' && u.role !== 'student') || (p[0] === 't' && u.role === 'curator' && !CURATOR_PAGES.includes(p[1]))) { location.hash = isStaff(u) ? '#/t/home' : '#/s/home'; return; }
   let html = '', after = null, full = false, wide = false, title = '';
   const k = p.join('/');
-  if (k === 't/home') { html = viewTHome(r.q); title = 'Главная'; }
+  if (waitsForAll(p) && partsLoading()) { html = partsBox(); title = 'Загружаем ответы…'; }
+  else if (k === 't/home') { html = viewTHome(r.q); title = 'Главная'; }
   else if (k === 't/classes') { html = viewClasses(r.q); after = classAfter; title = canEdit(u) ? 'Курсы' : 'Мои группы'; }
   else if (p[0] === 't' && p[1] === 'course') { html = viewCourse(p[2], r.q); after = classAfter; title = course(p[2])?.title; }
   else if (p[0] === 't' && p[1] === 'class') { html = viewClass(p[2], r.q); after = classAfter; title = S.classes.find(c => c.id === p[2])?.title; }
@@ -596,6 +615,7 @@ i18nStart();
     const slow = setTimeout(() => { const n = $('#boot-slow'); if (n) n.hidden = false; }, 6000);
     try {
       Cloud = await openCloud();
+      Cloud.whenPart(partsArrived);
       Cloud.authChanged(async event => {
         if (event === 'PASSWORD_RECOVERY') { cloudRecovery = true; cloudReady = true; render(); return; }
         if (event === 'SIGNED_IN' && Cloud.actor()) return;
@@ -610,7 +630,7 @@ i18nStart();
       render();
       const seen = () => JSON.stringify([S.classes, S.lessons, ...(Cloud.lightRev() ? [Cloud.lightRev()] : [S.answers, S.comments, S.lessonCompletions]), S.notices, S.requests, S.admins, S.pending, me()?.role]);
       const sync = async () => {
-        if (!me() || document.hidden || lsort || Cloud.busy() || $('#modal-root .overlay') || REC.k || document.querySelector('.embed-box.full') || document.activeElement?.matches('input,textarea,select')) return;
+        if (!me() || document.hidden || pageBusy()) return;
         const before = seen();
         const news = await Cloud.changed();
         if (news) {

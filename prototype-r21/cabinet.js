@@ -281,7 +281,7 @@ async function sendVerdict(el, verdict, next = false) {
     notify(sid, verdict === 'redo' ? `Задание вернули на доработку: «${name}»` : `${mark ? `Оценка ${mark} из 5` : 'Задание принято'}: «${name}»`, link);
     toast(verdict === 'redo' ? 'Задание возвращено на доработку' : 'Задание принято', 'ok');
     const after = next && reviewWaiting().find(x => x.k !== k);
-    if (after) location.hash = reviewLink(after); else if (next) { toast('Все ответы проверены', 'ok'); location.hash = '#/t/review'; } else render();
+    if (after) location.hash = reviewLink(after); else if (next && partsLoading()) location.hash = '#/t/review'; else if (next) { toast('Все ответы проверены', 'ok'); location.hash = '#/t/review'; } else render();
   } catch (error) { toast(cloudError(error), 'err'); }
   finally { el.disabled = false; }
 }

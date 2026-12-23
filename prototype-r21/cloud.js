@@ -270,7 +270,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_answers_part', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -290,15 +290,76 @@ async function openCloud() {
   async function readLight(state) {
     light = !!state.light; delete state.light;
     if (!light) { LA = null; return; }
-    if (LA?.actor !== state.actor || LA.desk !== state.desk || Date.now() - LA.fullAt > fullEvery || !await freshLight(state)) await wholeLight(state);
+    if (LA?.rest) await LA.rest;   // the first loading by groups is still going on
+    if (LA?.left.length || LA?.actor !== state.actor || LA.desk !== state.desk || Date.now() - LA.fullAt > fullEvery || !await freshLight(state)) await wholeLight(state);
     Object.assign(state, { answers: LA.answers, comments: LA.comments, lessonCompletions: LA.done, coldLessons: [...LA.cold], lessonSummary: LA.summary });
   }
   async function wholeLight(state) {
-    const d = await rpc('prototype_answers_light', {}), answers = {}, done = {};
+    const next = { actor: state.actor, desk: state.desk, answers: {}, comments: {}, done: {}, cold: [], summary: {}, at: Infinity, count: 0, doneCount: 0, fullAt: Date.now(), rev: ++lightCount,
+      left: [], size: new Map(state.classes.map(c => [c.id, c.students.length])) };
+    if (partsOk && [...next.size.values()].reduce((a, b) => a + b, 0) > PARTS_FROM) {
+      const first = !LA || LA.left.length > 0 || LA.actor !== next.actor || LA.desk !== next.desk;
+      const [, , page, cid] = location.hash.split('?')[0].split('/');   // #/t/class/<group>, #/t/view/<group>/<lesson>
+      next.left = [...next.size.keys()];
+      if (['class', 'view'].includes(page)) wantGroup(cid, next);
+      try {
+        // The page already shows something: the new copy takes its place when it is complete.
+        // The first time: only the group on the screen is waited for, the others follow (loadRest).
+        if (!first) while (next.left.length) await onePart(next);
+        else if (next.want) await onePart(next);
+        LA = next;
+        return;
+      } catch (error) {
+        if (error?.code !== 'PGRST202' && error?.status !== 404) throw error;
+        partsOk = false; next.left = [];   // an older database: everything at once
+      }
+    }
+    addPart(next, await rpc('prototype_answers_light', {}));
+    LA = next;
+  }
+  /* A big workspace is loaded group by group (20261223000100_answers_part.sql): one request for everything took 4-7 s with
+     1000 students, and the database stops a request after 8 s. la.left = the groups that are not here yet; pages that need them
+     wait (partsLoading in main.js), so nobody sees a number counted from a part of the answers. */
+  const PARTS_FROM = 150, PART_SIZE = 120;   // students
+  let partsOk = true, partNews = null;
+  function addPart(la, d) {
     const each = (tree, fn) => { for (const cid in tree) for (const sid in tree[cid]) for (const id in tree[cid][sid]) fn(`${sid}|${cid}|${id}`, tree[cid][sid][id]); };
-    each(d.lite, (k, a) => { answers[k] = openLite(a); });
-    each(d.done, (k, at) => { done[k] = { at }; });
-    LA = { actor: state.actor, desk: state.desk, answers, comments: d.comments, done, cold: d.coldLessons, summary: d.lessonSummary, at: d.at, count: d.count, doneCount: d.doneCount, fullAt: Date.now(), rev: ++lightCount };
+    each(d.lite, (k, a) => { la.answers[k] = openLite(a); });
+    each(d.done, (k, at) => { la.done[k] = { at }; });
+    Object.assign(la.comments, d.comments); Object.assign(la.summary, d.lessonSummary); la.cold.push(...d.coldLessons);
+    la.count += d.count; la.doneCount += d.doneCount;
+    la.at = Math.min(la.at, d.at);   // changes are asked for since the earliest part
+  }
+  function wantGroup(cid, la = LA) {
+    if (la?.left.includes(cid)) { la.left = [cid, ...la.left.filter(x => x !== cid)]; la.want = cid; }
+  }
+  async function onePart(la) {
+    const ids = [];
+    let size = 0;
+    for (const id of la.left) {
+      if (ids.length && (la.want === ids[0] || size + la.size.get(id) > PART_SIZE)) break;   // the group somebody waits for goes alone
+      ids.push(id); size += la.size.get(id);
+    }
+    const d = await rpc('prototype_answers_part', { p_groups: ids });
+    addPart(la, d);
+    if (ids.includes(la.want)) la.want = null;
+    la.left = la.left.filter(id => !ids.includes(id));
+  }
+  async function loadRest(la) {
+    try {
+      while (la.left.length) {
+        const cold = la.cold.length;
+        await onePart(la);
+        if (LA !== la) return;   // signed out meanwhile
+        S.coldLessons = [...(S.coldLessons || []), ...la.cold.slice(cold)];
+        partNews?.();
+      }
+    } catch (error) {
+      if (LA !== la) return;
+      if (error?.code === 'PGRST202') partsOk = false;
+      console.warn('Answers did not load', error);
+      seenMark = null;   // the next check reads everything again
+    } finally { la.rest = null; }
   }
   // Only what has changed. false = something was deleted, or an old lesson is in use again: everything has to be read once more.
   async function freshLight(state) {
@@ -512,6 +573,7 @@ async function openCloud() {
       if (actor && (queued || conflict || unsavedWork)) return;  // never replace work that is not saved yet
       requestedRole = session.user.user_metadata?.requested_role === 'teacher' ? 'teacher' : null;
       apply(state);
+      if (light && LA?.left.length && !LA.rest) LA.rest = loadRest(LA);
       // Study dates of the students (curator cabinet): a small separate read.
       try { TERMS = await rpc('prototype_terms') || {}; } catch { /* older database: no dates */ }
       // A student may be signed in on two devices at most: a newer third sign-in logs this one out (20261221000050_two_devices.sql).
@@ -756,7 +818,7 @@ async function openCloud() {
       accessWait = false; access = { requests: [], links: [] };
       conflict = false;
       saveSettled();
-      forgetLessons();
+      forgetLessons(); LA = null; coldLoaded.clear();
       S = cloudBlank();
     },
     async resetPassword(email) { value(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },
@@ -774,6 +836,10 @@ async function openCloud() {
     lightRev: () => light ? LA.rev : 0,
     // The lesson page needs the full answers of this lesson, and they are not here yet.
     needsFull: (cid, lid) => light && !coldLoaded.has(`${cid}|${lid}`),
+    // The answers of this group (without cid: of some group) are still on their way.
+    answersLoading: cid => light && !!LA?.left.length && (!cid || LA.left.includes(cid)),
+    wantGroup: cid => wantGroup(cid),
+    whenPart(fn) { partNews = fn; },
     settled: () => saving.catch(() => {}),
     async setCurator(cid, email) {
       await persist();

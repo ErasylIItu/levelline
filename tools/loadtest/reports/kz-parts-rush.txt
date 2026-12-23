@@ -1,0 +1,38 @@
+Run k1: 1000 students, 10 teachers, 6 min, arriving over 2 min
+[0-1 min] in 451 | sign_in_try 507 154/316/615ms | sign_in 507 154/316/615ms | version 1195 50/1560/4815ms | state 476 464/2235/4648ms | terms 475 40/1487/3216ms | device_check 469 44/1611/4676ms | access_status 461 39/1832/3946ms | setup_plan 3 61/61/61ms | teacher_state 10 805/1417/1417ms | teacher_answers_part 100 1773/3324/4125ms | video 369 144/1327/2484ms | submit 311 43/1501/5069ms | gap_try 288 43/2068/3990ms | save_personal 611 37/1428/4200ms | words_save 149 37/1139/3647ms | gap_text_try 412 38/1467/4150ms | finish 1 46/46/46ms | retry_try 16 100/1291/1291ms | teacher_opens_lesson 2 1972/1972/1972ms | comment 2 1964/1964/1964ms | item_try 3 24/718/718ms | voice_upload 2 160/160/160ms
+[1-2 min] in 997 | video 418 156/2723/4190ms | retry_try 115 58/1632/2488ms | voice_upload 190 75/174/278ms | submit 973 55/1787/7968ms | device_check 545 61/1724/5461ms | save_personal 2503 42/1560/7519ms | teacher_opens_lesson 10 171/3661/3661ms | version 2737 57/1846/10018ms ERR 1 | state 528 642/2626/8480ms | words_save 649 44/1642/7000ms | access_status 553 54/1788/7441ms | gap_text_try 1463 54/1779/5784ms | gap_try 911 52/1360/5979ms | sign_in_try 501 193/460/952ms | sign_in 501 193/460/952ms | comment 10 82/2313/2313ms | terms 539 60/2257/6907ms | item_try 366 45/332/4288ms | finish 5 58/444/444ms
+[2-3 min] in 1000 | save_personal 3509 10/24/85ms | version 3021 9/21/118ms | gap_text_try 1980 12/23/44ms | sign_in_try 2 176/176/176ms | sign_in 2 176/176/176ms | gap_try 1229 12/23/39ms | submit 1210 11/20/43ms | item_try 1190 12/21/37ms | words_save 890 11/22/51ms | voice_upload 435 28/55/158ms | video 86 58/111/141ms | state 12 49/257/257ms | terms 12 7/19/19ms | device_check 12 9/34/34ms | retry_try 199 12/22/35ms | access_status 12 9/17/17ms | finish 10 13/30/30ms | teacher_opens_lesson 11 53/71/71ms | comment 11 11/34/34ms
+[3-4 min] in 1000 | gap_try 1263 13/23/52ms | save_personal 2434 10/21/45ms | version 3026 9/18/53ms | item_try 1542 13/25/57ms | voice_upload 554 27/50/85ms | words_save 564 11/23/51ms | gap_text_try 1703 13/25/66ms | submit 1071 11/20/39ms | retry_try 210 13/26/42ms | finish 7 13/17/17ms | state 8 48/55/55ms | terms 25 7/11/12ms | device_check 25 8/14/17ms | access_status 25 7/16/19ms | teacher_opens_lesson 8 48/61/61ms | comment 8 11/16/16ms | teacher_state 17 124/140/140ms | teacher_answers_new 17 196/268/268ms
+[4-5 min] in 1000 | version 3039 9/23/222ms | item_try 1601 14/28/201ms | save_personal 1884 11/26/214ms | words_save 482 12/24/201ms | submit 1041 12/27/217ms | gap_try 1405 14/32/250ms | gap_text_try 1556 14/32/220ms | state 12 51/95/95ms | terms 42 7/15/85ms | device_check 42 8/22/83ms | access_status 42 8/16/83ms | teacher_state 30 121/187/364ms | teacher_answers_new 30 192/277/290ms | voice_upload 693 28/55/209ms | retry_try 186 15/34/188ms | teacher_opens_lesson 8 42/53/53ms | comment 8 12/18/18ms | finish 5 14/15/15ms | video 6 238/529/529ms
+[5-6 min] in 1000 | version 3041 10/24/68ms | save_personal 1637 12/27/60ms | item_try 1841 16/33/85ms | submit 868 13/27/61ms | gap_try 1458 16/33/68ms | gap_text_try 1556 16/34/74ms | voice_upload 586 28/60/142ms | words_save 390 12/25/61ms | retry_try 143 16/29/58ms | teacher_state 30 122/146/156ms | teacher_answers_new 30 200/260/302ms | terms 37 8/14/15ms | device_check 37 9/20/35ms | access_status 37 7/12/15ms | state 7 47/59/59ms | teacher_opens_lesson 9 40/59/59ms | comment 9 12/35/35ms | finish 24 15/26/38ms | video 11 80/183/183ms
+DONE time is up
+┌─────────┬────────────────────────┬───────┬─────┬──────┬──────┬──────┬───────┬────────┬──────────────────────┐
+│ (index) │ op                     │ count │ bad │ p50  │ p95  │ p99  │ max   │ mb     │ errors               │
+├─────────┼────────────────────────┼───────┼─────┼──────┼──────┼──────┼───────┼────────┼──────────────────────┤
+│ 0       │ 'sign_in_try'          │ 1010  │ 0   │ 172  │ 385  │ 714  │ 952   │ 2      │ '{}'                 │
+│ 1       │ 'sign_in'              │ 1010  │ 0   │ 172  │ 385  │ 714  │ 952   │ 0      │ '{}'                 │
+│ 2       │ 'version'              │ 16059 │ 1   │ 10   │ 327  │ 1899 │ 10018 │ 0.1    │ '{"504 PGRST003":1}' │
+│ 3       │ 'state'                │ 1043  │ 0   │ 496  │ 2491 │ 3989 │ 8480  │ 1717.7 │ '{}'                 │
+│ 4       │ 'terms'                │ 1130  │ 0   │ 41   │ 1756 │ 3382 │ 6907  │ 0      │ '{}'                 │
+│ 5       │ 'device_check'         │ 1130  │ 0   │ 45   │ 1647 │ 2949 │ 5461  │ 0      │ '{}'                 │
+│ 6       │ 'access_status'        │ 1130  │ 0   │ 40   │ 1712 │ 3228 │ 7441  │ 0      │ '{}'                 │
+│ 7       │ 'setup_plan'           │ 3     │ 0   │ 61   │ 61   │ 61   │ 61    │ 1      │ '{}'                 │
+│ 8       │ 'teacher_state'        │ 87    │ 0   │ 122  │ 805  │ 1417 │ 1417  │ 49     │ '{}'                 │
+│ 9       │ 'teacher_answers_part' │ 100   │ 0   │ 1773 │ 3324 │ 4125 │ 4125  │ 357    │ '{}'                 │
+│ 10      │ 'video'                │ 890   │ 0   │ 126  │ 2249 │ 3380 │ 4190  │ 570    │ '{}'                 │
+│ 11      │ 'submit'               │ 5475  │ 0   │ 13   │ 199  │ 1887 │ 7968  │ 0.8    │ '{}'                 │
+│ 12      │ 'gap_try'              │ 6555  │ 0   │ 14   │ 115  │ 1471 │ 5979  │ 2.8    │ '{}'                 │
+│ 13      │ 'save_personal'        │ 12578 │ 0   │ 12   │ 170  │ 1772 │ 7519  │ 0      │ '{}'                 │
+│ 14      │ 'words_save'           │ 3124  │ 0   │ 13   │ 149  │ 1806 │ 7000  │ 0      │ '{}'                 │
+│ 15      │ 'gap_text_try'         │ 8670  │ 0   │ 15   │ 159  │ 1769 │ 5784  │ 4.2    │ '{}'                 │
+│ 16      │ 'finish'               │ 52    │ 0   │ 14   │ 58   │ 444  │ 444   │ 0      │ '{}'                 │
+│ 17      │ 'retry_try'            │ 869   │ 0   │ 15   │ 100  │ 1523 │ 2488  │ 0.1    │ '{}'                 │
+│ 18      │ 'teacher_opens_lesson' │ 48    │ 0   │ 50   │ 2629 │ 3661 │ 3661  │ 6.5    │ '{}'                 │
+│ 19      │ 'comment'              │ 48    │ 0   │ 13   │ 788  │ 2313 │ 2313  │ 0      │ '{}'                 │
+│ 20      │ 'item_try'             │ 6544  │ 0   │ 14   │ 37   │ 97   │ 4288  │ 3.1    │ '{}'                 │
+│ 21      │ 'voice_upload'         │ 2461  │ 0   │ 29   │ 78   │ 145  │ 278   │ 577.2  │ '{}'                 │
+│ 22      │ 'teacher_answers_new'  │ 77    │ 0   │ 197  │ 268  │ 302  │ 302   │ 15.6   │ '{}'                 │
+└─────────┴────────────────────────┴───────┴─────┴──────┴──────┴──────┴───────┴────────┴──────────────────────┘
+{
+  'version 504 PGRST003': 'Timed out acquiring connection from connection pool.'
+}

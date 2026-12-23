@@ -179,12 +179,14 @@ function lessonView({ lesson, sec, ctx, base, editable = false, top = '', asideT
 /* ---------- teacher: cabinet ---------- */
 function viewTHome(q, inbox = false) {
   const u = me(), tab = q.tab || 'today', classes = myClasses(u), cids = classes.map(c => c.id);
-  const pend = pendingAnswers(u), coldN = coldWaiting(u), pendN = pend.length + coldN;
+  const loading = partsLoading();   // some groups are not here yet: no numbers
+  const pend = loading ? [] : pendingAnswers(u), coldN = loading ? 0 : coldWaiting(u), pendN = pend.length + coldN;
   const students = [...new Set(classes.flatMap(c => c.students))].map(userById).filter(Boolean);
   const hour = new Date().getHours(); const hello = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
   let body = '';
   if (!canEdit(u) && !classes.length) return `${inbox ? pageHead('Сообщения', 'Ответы студентов, которые ждут комментария, и вся переписка по заданиям.') : pageHead('Кабинет куратора', '')}${noGroupBox()}`;
-  if (tab === 'today') {
+  if (loading) body = partsBox();
+  else if (tab === 'today') {
     body = `${cabinetStats()}
     <div class="grid teacher-overview">
       <div class="card teacher-class-card"><div class="card-head"><h2>${canEdit(u) ? 'Группы' : 'Мои группы'}</h2><a class="btn sm ghost" href="#/t/classes">${canEdit(u) ? 'Все курсы' : 'Все группы'} ${I('right', 's16')}</a></div>${classes.length ? classes.slice(0, 5).map(c => { const open = c.lessons.filter(x => lessonMode(x) !== 'closed' && lessonOf(x.id)); let sum = 0, n = 0; open.forEach(x => c.students.forEach(sid => { sum += lessonStats(lessonOf(x.id), sid, c.id).pct; n++; })); const pct = n ? Math.round(sum / n) : 0; const na = pend.filter(p => p.c.id === c.id).length; return `<div class="list-row mobile-summary">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div>${courses().length > 1 ? `<div class="meta" translate="no">${esc(courseOf(c)?.title)}</div>` : ''}<div class="meta">${c.students.length} ${plural(c.students.length, 'студент', 'студента', 'студентов')} · открыто ${open.length} из ${c.lessons.length} ${plural(c.lessons.length, 'урока', 'уроков', 'уроков')}</div></div><div class="mobile-meter"><div class="row gap-s">${na ? `<span class="badge warn">${I('msg')} ${na}</span>` : ''}<div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div></div><a class="btn sm mobile-action" href="#/t/class/${c.id}">Открыть</a></div>`; }).join('') : emptyBox('cap', 'Пока нет групп', 'Создайте группу, назначьте куратора и добавьте студентов по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новая группа</button>`)}</div>
@@ -547,6 +549,7 @@ function moveExModal(l, ex) {
 /* ---------- teacher: lesson in class — answers per student, comments ---------- */
 function viewTClassLesson(cid, lid, q) {
   const c = cls_(cid), l = lessonOf(lid); if (!c || !l) return emptyBox('inbox', 'Не найдено', '');
+  if (partsLoading(cid)) return `${crumbs([...groupCrumbs(c), [c.title, '#/t/class/' + cid], [l.title]])}${partsBox(cid)}`;
   const cold = isCold(cid, lid);
   if (cold || LL_CLOUD && Cloud.needsFull(cid, lid)) {
     Cloud.loadLesson(cid, lid).then(() => render(), error => toast(cloudError(error), 'err'));
