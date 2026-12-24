@@ -291,9 +291,61 @@ async function openAttempts(k) {
   let list;
   try { list = LL_CLOUD ? await Cloud.attempts(cid, eid, sid) : []; } catch (error) { $('#att').textContent = cloudError(error); return; }
   const box = $('#att'); if (!box) return;
-  const show = v => esc(v?.text || (v?.audio ? 'Голосовой ответ' : v?.img ? 'Фото' : JSON.stringify(v || {})).slice(0, 2000));
+  const show = v => esc(v?.text || (v?.audio === REC_GONE ? 'Запись удалена по сроку хранения' : v?.audio ? 'Голосовой ответ' : v?.img ? 'Фото' : JSON.stringify(v || {})).slice(0, 2000));
   box.innerHTML = list.length ? list.map(x => `<div class="card mb-s"><div class="row gap-s"><b>Попытка ${x.n}</b><span class="xs muted">${ago(x.answer.at)}</span></div><p class="small mt-s pre">${show(x.answer.v)}</p>
     ${x.comment ? `<div class="t-comment mt-s"><div class="grow"><div class="who">${esc(userById(x.comment.by)?.name || 'Куратор')} ${x.comment.mark ? `<span class="badge">${x.comment.mark} / 5</span>` : ''}</div>${txt(x.comment.text || '')}</div></div>` : ''}</div>`).join('') : '<p class="muted">Других попыток нет.</p>';
+}
+
+/* ---------- deleting voice recordings by their age (admin, page «Команда»; 20261224000100_voice_cleanup.sql) ---------- */
+const VOICE = { data: null, at: 0, busy: false };
+async function voiceLoad() {
+  if (VOICE.busy) return; VOICE.busy = true;
+  try { VOICE.data = await Cloud.voiceAdmin(); VOICE.error = ''; } catch (error) { VOICE.error = cloudError(error); }
+  VOICE.busy = false; VOICE.at = Date.now();
+  const b = $('#voice-box'); if (b) b.innerHTML = voiceHtml();
+}
+const voiceSum = list => list.reduce((n, x) => n + x.n, 0);
+function voiceRows(list, date) {
+  const row = x => { const here = S.classes.some(c => c.students.includes(x.id)), name = esc(x.name || '—');
+    return `<div class="list-row"><div class="grow">${here ? `<button class="btn ghost sm" data-act="st-card" data-id="${esc(x.id)}" translate="no">${name}</button>` : `<span class="small" translate="no">${name}</span>`}</div>
+      ${date ? `<span class="xs muted"><span>Срок хранения до</span> <span translate="no">${dShow(x.due)}</span></span>` : ''}<span class="small"><span>Записей:</span> <b translate="no">${x.n}</b></span></div>`; };
+  return list.length ? `<div class="scroll-x" style="max-height:260px;overflow-y:auto">${list.map(row).join('')}</div>` : '';
+}
+// One switch and one sentence; whose recordings, who has no start date and what was deleted before are behind «Подробнее».
+function voiceHtml() {
+  const d = VOICE.data, open = $('#voice-more')?.open;
+  if (!d) return VOICE.error ? `<p class="small muted">${esc(VOICE.error)}</p>` : '<span class="spinner"></span>';
+  const n = voiceSum(d.now), part = (title, body) => `<div class="label mt">${title}</div>${body}`;
+  const say = d.on ? ['Записи удаляются сами через 3 месяца после конца курса.', n ? `Ждут удаления: ${n}.` : d.later.next ? `Следующее удаление: ${dShow(d.later.next)}` : '']
+    : ['Сейчас все записи хранятся без срока.', n ? `Если включить, сразу удалятся старые записи: ${n}.` : 'Если включить, сейчас ничего не удалится: старых записей нет.'];
+  return `<div class="row gap-s"><h2 class="grow" id="voice-title">Удалять старые голосовые</h2><span class="small muted">${d.on ? 'Включено' : 'Выключено'}</span>${sw(d.on, d.on ? 'voice-off' : 'voice-on', '', tr('Удалять старые голосовые'))}</div>
+    <p class="mt-s">${say.filter(Boolean).map(x => `<span>${x}</span>`).join(' ')}</p>
+    <details id="voice-more" class="mt-s" ${open ? 'open' : ''}><summary class="small b">Подробнее</summary>
+      <p class="small muted mt-s">Удаляется только звук. Оценки, отзывы и письменные ответы остаются. Пока у студента открыт доступ, его записи не удаляются.</p>
+      ${d.now.length ? part('Чьи записи удалятся', voiceRows(d.now, true)) : ''}
+      ${d.nodate.length ? part('Нет даты начала, записи не удаляются', `<p class="xs muted mb-s">Откройте карточку студента и укажите дату начала.</p>${voiceRows(d.nodate)}`) : ''}
+      ${d.log.length ? part('Последние удаления', d.log.map(x => `<div class="list-row"><span class="grow small" translate="no">${dShow(x.day)}</span><span class="small"><span>Записей:</span> <b translate="no">${x.files}</b></span></div>`).join('')) : ''}</details>`;
+}
+function voiceCard() {
+  if (Date.now() - VOICE.at > 30000) setTimeout(voiceLoad);
+  return `<div class="card mb" id="voice-box">${voiceHtml()}</div>`;
+}
+async function voiceSwitch(on) {
+  try {
+    await Cloud.voiceSet(on);
+    toast(on ? 'Удаление включено' : 'Удаление выключено. Записи теперь хранятся без срока.', 'ok');
+    if (on) await Cloud.voiceRun();
+  } catch (error) { toast(cloudError(error), 'err'); }
+  await voiceLoad();
+}
+async function voiceAsk() {
+  await voiceLoad();   // the numbers in the question are the ones of this minute
+  const d = VOICE.data; if (!d || VOICE.error) { toast(VOICE.error, 'err'); return; }
+  const n = voiceSum(d.now);
+  openModal(`<div class="ibox lg ${n ? 'rose' : ''} mb">${I(n ? 'alert' : 'info', 's24')}</div><h2>${n ? 'Удалить старые записи?' : 'Включить удаление?'}</h2>
+    <p class="muted">${n ? `<span>Сразу удалятся записи: ${n}.</span> <span>Вернуть их нельзя.</span>` : '<span>Сейчас ничего не удалится.</span>'} <span>Дальше сайт будет сам удалять записи через 3 месяца после конца курса.</span></p>
+    <div class="modal-actions"><button class="btn" data-act="modal-close">Отмена</button><button class="btn ${n ? 'danger' : 'primary'}" id="voice-ok">${n ? 'Включить и удалить' : 'Включить'}</button></div>`);
+  $('#voice-ok').onclick = () => { closeModal(); voiceSwitch(true); };
 }
 
 /* The student whose access is over: can sign in, cannot open lessons. */

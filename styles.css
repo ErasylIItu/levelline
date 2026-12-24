@@ -1786,6 +1786,11 @@ button.wr:hover b{text-decoration:underline;text-underline-offset:3px}
 .own-form{margin-top:14px}
 .vb-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px}
 .vb-note .spinner{display:inline-block;width:18px;height:18px}
+.wc-new{padding:16px;background:var(--surface-2)} .sgs>*+.wc-new,.wc-new+*{border-top:1px solid var(--line)}
+.wc-new-h{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;overflow-wrap:anywhere} .wc-new-h b{font-size:18px}
+.wc-btns{display:flex;gap:10px;margin:12px 0 10px} .wc-btns .btn{min-height:48px;height:auto;padding:8px 20px;font-size:15px}
+@media (max-width:640px){.wc-btns{flex-direction:column}}
+.wc-note{padding:10px 16px;border-top:1px solid var(--line)} .wc-ai{font-size:11px;padding:1px 7px}
 .owned{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px;font-size:13px;font-weight:600;color:#1F7A54;white-space:nowrap}
 .owned.big{height:40px;padding:0 14px;border-radius:var(--r-sm);background:var(--ok-soft);font-size:14px}
 .lvls{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:16px}

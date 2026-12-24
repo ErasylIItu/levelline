@@ -25,6 +25,7 @@ function vocabLoad() {
     VB.per = d.per;
     VB.words = d.words.map(([id, en, kz, ru, l, p]) => ({ id, en, kz, ru, l, level: VLEVELS[l], pos: d.pos[p], f: vfold(en), k: kz.split(',').map(vfold) }));
     for (const w of VB.words) { VB.byEn.set(norm(w.en), w); VB.byId.set(w.id, w); }
+    wcMerge(); wcSync();
     return true;
   }).catch(() => { VB.failed = true; return false; }).finally(() => { VB.loading = null; });
 }
@@ -100,7 +101,7 @@ const lvBadge = l => `<span class="lv lv-${l}" translate="no">${l}</span>`;
 const ownedSet = () => new Set(myWords().map(w => norm(w.term)));
 const addBtn = (b, owned) => owned.has(norm(b.en)) ? `<span class="owned" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>`
   : `<span class="row addbs"><button type="button" class="btn soft sm addb" data-act="v-add" data-id="${b.id}" aria-label="Учить ${esc(b.en)}">${I('plus', 's16')}<span>Учить</span></button><button type="button" class="btn ghost sm knowb" data-act="v-known" data-id="${b.id}" aria-label="Я знаю ${esc(b.en)}" title="Слово попадёт в словарь как выученное, проверим через 60 дней">${I('check', 's16')}<span>Знаю</span></button></span>`;
-const baseHead = b => `<span class="wr-en"><b lang="en">${esc(b.en)}</b>${lvBadge(b.level)}<i translate="no">${esc(b.pos)}</i></span><span class="kz" translate="no" lang="kk">${esc(b.kz)}</span>`;
+const baseHead = b => `<span class="wr-en"><b lang="en">${esc(b.en)}</b>${lvBadge(b.level)}<i translate="no">${esc(b.pos)}</i>${wcMark(b)}</span><span class="kz" translate="no" lang="kk">${esc(b.kz)}</span>`;
 /* A word in a list: a press opens its meaning right under it (one word at a time), no other page needed.
    key says which list it is: «s:» suggestions, «c:» catalogue, «m:» the student's own words. */
 const wordItem = (key, cls, before, head, after) => {
@@ -134,7 +135,8 @@ function drawSuggest() {
   // «went» is not in the base, but it is a form of «go»: such verbs go first.
   const hits = verbHits(q), taken = new Set(hits.map(x => x.v.v1)), res = vocabSearch(q, 8), owned = ownedSet(), exact = res.exact;
   const list = hits.length && !exact ? [] : res.list.filter(b => !taken.has(norm(b.en)) && (!hits.length || isKk(q) || /[а-я]/i.test(q) || b.f.startsWith(vfold(q)) || b.f.includes(' ' + vfold(q))));
-  box.innerHTML = `<div class="sgs">${hits.map(x => verbSuggest(x, owned)).join('')}${hits.length && !list.length ? '' : list.length ? `<div class="sg-h">${exact ? 'Найдено в базе слов' : 'Возможно, вы искали:'}</div>` : '<div class="sg-h">Такого слова в базе нет</div>'}${list.map(b => wordItem('s:' + b.id, 'sg', '', baseHead(b), addBtn(b, owned))).join('')}${own}</div>`;
+  const offer = hits.length ? '' : wcOffer(q), first = offer && wcFirst(q, res), both = offer.includes('data-act="wc-make"');
+  box.innerHTML = `<div class="sgs">${first ? offer : ''}${hits.map(x => verbSuggest(x, owned)).join('')}${hits.length && !list.length ? '' : list.length ? `<div class="sg-h">${exact ? 'Найдено в базе слов' : 'Возможно, вы искали:'}</div>` : both ? '' : '<div class="sg-h">Такого слова в базе нет</div>'}${list.map(b => wordItem('s:' + b.id, 'sg', '', baseHead(b), addBtn(b, owned))).join('')}${first ? '' : offer}${both ? '' : own}</div>`;
 }
 
 /* ---------- catalogue: the whole base by level ---------- */
@@ -179,7 +181,7 @@ function meaningHtml(key, lost = false) {
   const term = b ? b.en : v ? v.v1 : mine.term, d = b && vbDetails(b.id);
   const lines = b ? (own && wTr(mine) !== b.kz ? trLine('KZ', b.kz, 'kz2') : '') + trLine('RU', v ? ivRu(v) : b.ru, 'ru1') : v ? trLine('RU', v.ru, 'ru1') : ivOf(term).map(x => trLine('RU', x.ru, 'ru1')).join('');
   const body = !b ? '' : d ? `<div class="wx-ex">${exampleHtml(d)}</div>${pillList('Синонимы', d[3], b.id)}${pillList('Сочетания', d[4], b.id)}` : lost ? exampleLost : vbWait();
-  return `<div class="wx">${formsHtml(v ? [v] : ivOf(term), !v && !!b)}${lines}${body}${own ? `<div class="wx-pr">${progressHtml(mine)}</div>` : ''}
+  return `<div class="wx">${formsHtml(v ? [v] : ivOf(term), !v && !!b)}${lines}${body}${wcNote(b)}${own ? `<div class="wx-pr">${progressHtml(mine)}</div>` : ''}
     <div class="wx-act"><button type="button" class="btn sm" data-act="say" data-t="${esc(term)}">${I('vol', 's16')} Прослушать</button>${own ? `<button type="button" class="btn sm" data-act="w-edit" data-id="${mine.id}">${I('edit', 's16')} Изменить</button><button type="button" class="btn sm wx-del" data-act="w-del" data-id="${mine.id}">${I('trash', 's16')} Удалить</button>` : ''}${b ? `<a class="btn sm ghost wx-more" href="#/s/words/${b.id}">Подробнее ${I('right', 's16')}</a>` : ''}</div></div>`;
 }
 /* Puts the meaning on the page without redrawing the lists, so the text field and the scroll stay as they are. */
@@ -205,7 +207,7 @@ function viewWord(key) {
   const lines = b ? own + trLine('KZ', b.kz, 'kz1') + trLine('RU', b.ru, 'ru1') : trLine(isKk(main) ? 'KZ' : 'RU', main || '—', 'kz1');
   return `<div class="wh"><a class="btn icon ghost" href="#/s/words" aria-label="Назад" title="Назад">${I('left', 's24')}</a><h1 lang="en">${esc(term)}</h1><button type="button" class="btn icon soft" data-act="say" data-t="${esc(term)}" aria-label="Прослушать" title="Прослушать">${I('vol', 's20')}</button><span class="grow"></span>
     ${mine ? `<button type="button" class="btn icon ghost" data-act="w-edit" data-id="${mine.id}" aria-label="Изменить" title="Изменить">${I('edit')}</button><span class="owned big" title="В словаре">${I('check', 's16')}<span>В словаре</span></span>` : `<button type="button" class="btn primary" data-act="v-add" data-id="${b.id}">${I('plus', 's16')} Добавить</button>`}</div>
-  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && isNew(mine) && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}</div>${d.ex}</div>
+  <div class="wg"><div><div class="card"><div class="row wrap gap-s tags">${b ? `${lvBadge(b.level)}<span class="badge" translate="no">${esc(b.pos)}</span>` : ''}${mine && isNew(mine) && !mine.n ? `<span class="badge brand" translate="no">${VT.fresh}</span>` : ''}</div>${mine?.pic ? `<div class="mb">${wordTile(term, mine.pic, 'lg')}</div>` : ''}${lines}${formsHtml(ivOf(term))}${wcNote(b)}</div>${d.ex}</div>
   <div>${d.more}${mine ? `<div class="card"><div class="ct">Прогресс</div>${progressHtml(mine)}</div>` : ''}</div></div>`;
 }
 function wordAfter(key) {
@@ -217,6 +219,7 @@ function wordAfter(key) {
 
 /* Any page with the student's words: get the base in the background, then show the Kazakh translations. */
 function vocabOnPage() {
+  if (VB.words) wcSync();
   if (VB.words || VB.failed) return;
   const path = route().path;
   vocabLoad().then(() => {

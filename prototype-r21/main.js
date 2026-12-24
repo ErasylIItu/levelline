@@ -9,7 +9,7 @@ function route() {
   return { parts: p.split('/').filter(Boolean), q, path: p };
 }
 const NAV = {
-  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Курсы', 't/class|t/course|t/view'], ['#/t/students', 'users', 'Студенты', 't/students'], ['#/t/review', 'listChecks', 'Проверка', 't/review'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], ['#/t/team', 'key', 'Команда', 't/team'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
+  teacher: [['#/t/home', 'home', 'Главная', 't/home'], ['#/t/classes', 'cap', 'Курсы', 't/class|t/course|t/view'], ['#/t/students', 'users', 'Студенты', 't/students'], ['#/t/review', 'listChecks', 'Проверка', 't/review'], ['#/t/materials', 'folder', 'Материалы', 't/material|t/lesson|t/ex|t/templates|t/words'], ['#/t/rating', 'trophy', 'Рейтинг', 't/rating'], ['#/t/team', 'key', 'Команда', 't/team'], '-', ['#/t/messages', 'msg', 'Сообщения', 't/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
   student: [['#/s/home', 'home', 'Главная', 's/home|s/lesson'], ['#/s/path', 'map', 'Мой путь', 's/path', 'Путь'], ['#/s/materials', 'folder', 'Материалы', 's/materials'], ['#/s/words', 'dict', 'Словарь', 's/words'], ['#/s/games', 'game', 'Игры', 's/games'], ['#/s/rating', 'trophy', 'Рейтинг', 's/rating'], '-', ['#/s/messages', 'msg', 'Сообщения', 's/messages'], ['#/settings', 'user', 'Профиль', 'settings']],
 };
 // A curator has the same pages without editing (see CURATOR_PAGES).
@@ -434,6 +434,7 @@ function render() {
   else if (k === 't/team') { html = viewTeam(); title = 'Команда'; }
   else if (k === 't/students') { html = viewStudentsCab(r.q); after = studentsCabAfter; title = 'Студенты'; }
   else if (k === 't/review') { html = viewReview(r.q); title = 'Проверка заданий'; }
+  else if (k === 't/words' && canEdit(u)) { html = viewWordCards(); after = wcAdminAfter; title = 'Слова от ИИ'; }
   else if (k === 't/materials') { html = viewMaterials(); title = 'Материалы'; }
   else if (p[0] === 't' && p[1] === 'material') { html = viewMaterial(p[2]); title = matOf(p[2])?.title; }
   else if (p[0] === 't' && p[1] === 'lesson') { html = viewLessonEditor(p[2], r.q); wide = true; title = lessonOf(p[2])?.title; }
@@ -561,7 +562,7 @@ const MAINACT = {
   'reset-data': () => confirmBox('Сбросить демо-данные?', 'Все изменения в этом браузере пропадут, вернутся демо-группы и уроки.', 'Сбросить', () => { resetStore(); sessionStorage.removeItem(SKEY); location.hash = '#/login'; render(); toast('Данные сброшены'); }),
 };
 
-const ACTS = [EXACT, EXTRAACT, ROLEACT, GAMEACT, TRACT, WORDACT, REPACT, VOCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, REVACT, CABACT, MAINACT];
+const ACTS = [EXACT, EXTRAACT, ROLEACT, GAMEACT, TRACT, WORDACT, REPACT, VOCACT, WCACT, VERBACT, TACT, SORTACT, SACT, PATHACT, LIONACT, AIACT, REVACT, CABACT, MAINACT];
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;

@@ -33,9 +33,13 @@ for place in none second; do
   [ $place = second ] && ok "second: archives left this disk" "$(find "$OUT" -name '*.age' | wc -l)" 0
   add feb.webm 9000 audio/webm; run 2026-02-01_030000 >/dev/null
   ok "$place: a new month is a full copy" "$(back "$C/2026-02-01_030000")" same
+  has() { local f; for f in $(find "$1" -name '*.age'); do case $f in *.gz.age) "${AGE_BIN:-age}" -d -i "$W/key" "$f" | gunzip;; *) "${AGE_BIN:-age}" -d -i "$W/key" "$f";; esac | tar -tf -; done | grep -c a2.webm || true; }
+  [ $place = none ] && ok "none: a recording deleted in January is in no copy after 1 February" "$(has "$OUT/files")" 0
   ok "$place: the old month left this disk" "$(find "$OUT/files" -mindepth 1 -maxdepth 1 -type d -name '20*' | wc -l)" 1
 done
+ok "second: it is still in the January copy in February" "$([ "$(has "$W/remote/files")" -gt 0 ] && echo yes)" yes
 run 2026-03-01_030000 >/dev/null; ok "second place keeps 2 months" "$(ls "$W/remote/files" | tr '\n' ' ')" "2026-02-01_030000 2026-03-01_030000 "
+ok "second: and in no copy after 1 March" "$(has "$W/remote/files")" 0
 # A break in the middle must not lose files: the second place refuses, the next night sends everything
 add x.webm 7000 audio/webm; mv "$W/remote" "$W/remote.off"; touch "$W/remote"
 run 2026-03-02_030000 >/dev/null 2>&1 && ok "a refused upload is an error" no yes || ok "a refused upload is an error" yes yes

@@ -172,13 +172,14 @@ function wordsAfter() {
   vocabOnPage(); drawSuggest(); if (WUI.open) loadMeaning(WUI.open);
   let timer = 0;
   f.oninput = () => { WUI.add = f.value; WUI.ownForm = false; clearTimeout(timer); timer = setTimeout(drawSuggest, 120); };
-  // Enter adds an exact match; a typo only moves to the first suggestion, the student decides.
+  // Enter adds an exact match, makes a card for a new word; a typo only moves to the first suggestion, the student decides.
   f.onkeydown = e => {
     if (e.key !== 'Enter') return;
     e.preventDefault(); clearTimeout(timer); WUI.add = f.value; drawSuggest();
     if (!WUI.add.trim()) { toast('Введите слово'); return; }
     const b = baseOf(WUI.add);
     if (b) { addWord(me().id, b.en, b.kz); render(); return; }
+    if ($('#vb-sg .wc-new:first-child')) { wcMake(wcWord(WUI.add)); return; }
     const first = $('#vb-sg .addb');
     if (first) first.focus(); else if (verbHits(WUI.add).length) toast('Это слово уже в словаре'); else VOCACT['v-own']();
   };

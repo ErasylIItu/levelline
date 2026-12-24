@@ -12,8 +12,8 @@ const LEVEL = {
   C2: 'full precision, style, shades of meaning, natural use',
 };
 const NEXT = { A1: 'A2', A2: 'B1', B1: 'B2', B2: 'C1', C1: 'C2', C2: 'C2' };
-export const CRITERIA = { writing: ['task', 'grammar', 'vocabulary', 'coherence'], speaking: ['fluency', 'grammar', 'vocabulary', 'pronunciation'] };
-const MEANS = { fluency: 'pace, pauses, hesitation; judge ONLY from the sound', pronunciation: 'sounds, word stress, how easy it is to understand; judge ONLY from the sound', task: 'the task is fully answered and on topic', grammar: 'correct forms and sentence structure', vocabulary: 'range and correct use of words, spelling', coherence: 'order of ideas, linking, punctuation' };
+export const CRITERIA = { writing: ['task', 'grammar', 'vocabulary', 'coherence'], speaking: ['fluency', 'grammar', 'vocabulary'] };   // pronunciation is judged only by the curator (owner, 2026-12-24)
+const MEANS = { fluency: 'pace, pauses, hesitation; judge ONLY from the sound', task: 'the task is fully answered and on topic', grammar: 'correct forms and sentence structure', vocabulary: 'range and correct use of words, spelling', coherence: 'order of ideas, linking, punctuation' };
 
 const str = description => ({ type: 'string', description });
 const obj = properties => ({ type: 'object', properties, required: Object.keys(properties) });
@@ -25,10 +25,7 @@ function schema(level, voice) {
   return obj({
     ...(voice ? {
       heard: { type: 'boolean', description: 'true only if the recording has clear enough English speech to assess' },
-      // The sounds come first and alone: next to the spelling or the dictionary form the model "repairs" what it has heard.
-      sounds: str('BEFORE anything else: a narrow phonetic transcription in IPA of the sounds that are really in the audio, word by word, words separated by one space, no other signs, with the stress mark where the voice really put the stress. Write what you HEAR, not the dictionary form: if "think" sounded like "sink", write sɪŋk. Empty if heard is false'),
       transcript: str('Write every word exactly as it sounded, in normal spelling, with the grammar mistakes kept ("he go" stays "he go", "I goes" stays "I goes"). Empty if heard is false'),
-      dictionary: str('The words of the transcript in correct dictionary IPA with stress marks, in the same order and the same number of words as in "sounds", separated by one space'),
     } : { heard: { type: 'boolean', description: 'true only if the text is a real attempt to write in English' } }),
     criteria: obj(Object.fromEntries(CRITERIA[voice ? 'speaking' : 'writing'].map(k => [k, obj({ score: { type: 'integer', minimum: 0, maximum: 10, description: MEANS[k] }, comment: said('One short sentence: why this score') })]))),
     praise: said(`1-2 sentences: what exactly the student did well`),
@@ -38,13 +35,6 @@ function schema(level, voice) {
       right: str('The corrected fragment, in English'),
       why: said(`One short explanation, suitable for the level`),
     }), 15),
-    ...(voice ? { pronunciation: list(obj({
-      word: str('English word that really sounded wrong in the recording'),
-      sounded: str('How the student said this word, in simple English letters, e.g. "sink" for "think"'),
-      say: str('How to say it correctly, in simple English letters split into syllables, with the stressed syllable in CAPITALS, e.g. "COMF-ta-ble", "THINK"'),
-      ipa: str('Correct pronunciation in IPA, with the stress mark'),
-      tip: said('Very short, up to 8 words: what to put the accent on, which syllable is stressed or which sound is different, for example «Екпін бірінші буынға» / «Ударение на первый слог» / "Stress the first syllable", or «th» дыбысы, «s» емес / звук «th», а не «s» / the sound "th", not "s". No advice about tongue, lips or teeth'),
-    }), 6) } : {}),
     words: list(obj({ word: str(`Useful English word or phrase on the topic of this answer that the student did NOT use, of level ${level === NEXT[level] ? level : `${level} or ${NEXT[level]}`}`), level: { type: 'string', enum: [...new Set([level, NEXT[level]])] }, meaning: said('Translation into Kazakh and Russian; in English a short simple definition') }), 4),
     improved: str('The same answer in correct English. Keep the ideas and the level of the student, add nothing new'),
     next: said('One concrete next step'),
@@ -63,8 +53,8 @@ Rules:
 - Never invent words the student did not ${voice ? 'say' : 'write'}.
 ${voice ? `- The speaker is a learner and makes grammar mistakes; keep every one of them. Never repair grammar while transcribing. Listen separately to each verb ending (-s, -ed, -ing) and each small word (a, the, am, is, to). Only then look for grammar mistakes, in this transcript.
 - If you are not sure what was said at some place, do not report a mistake there.
-- Judge fluency and pronunciation by listening to the audio, not from the transcript. Learners replace sounds (th as s or z, w as v), move the stress, add or drop syllables: write that in "sounds" as you hear it. Then go through "sounds" and "dictionary" word by word and put into "pronunciation" EVERY word where a consonant, the number of syllables or the place of the stress differs (sɪŋk instead of θɪŋk, ˈhɒtəl instead of həʊˈtɛl). British and American pronunciation are both right; weak forms, linking and a light accent are not mistakes. If nothing differs, return an empty list: that is a normal, good answer, never add a word just to fill it.
-- The transcript has the normal spelling of the word the student meant ("think", even if it sounded like "sink"): a wrong sound is a pronunciation mistake, not a grammar mistake.
+- Judge fluency by listening to the audio, not from the transcript.
+- Never judge or mention pronunciation, accent or word stress anywhere: the curator does that. The transcript has the normal spelling of the word the student meant ("think", even if it sounded like "sink"), and a wrong sound is never a mistake.
 - Ignore punctuation and capital letters: this is speech.
 - If there is silence, noise, or no English speech, set heard to false, all scores to 0, and leave the lists empty.` : `- If the text is empty of meaning or not in English, set heard to false, all scores to 0, and leave the lists empty.
 - If a target length is given and the text is shorter, mention it in the "task" comment.`}
@@ -103,39 +93,6 @@ function hintLeaks(m, lang) {
   return !hint || added.some(w => used.has(w));
 }
 
-// The words of the recording with what was heard and what the dictionary says, when the three lists go word by word together.
-const ipa = s => clip(s, 9000).replace(/[./[\]|‖,()ˌ]/g, ' ').trim().split(/\s+/).filter(Boolean);
-const same = s => s.replace(/[.ːˌ]/g, '').replace(/ɹ/g, 'r').replace(/ɡ/g, 'g').replace(/ɚ|ɝ/g, 'ər').replace(/ʤ/g, 'dʒ').replace(/ʧ/g, 'tʃ');
-function soundPairs(r) {
-  const dots = s => String(s ?? '').replace(/\./g, ''), heard = ipa(dots(r.sounds)), right = ipa(dots(r.dictionary)), words = String(r.transcript ?? '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || [];
-  return heard.length === right.length && right.length === words.length ? words.map((word, i) => ({ word: word.toLowerCase(), heard: same(heard[i]), right: same(right[i]), ipa: right[i] })) : [];
-}
-// "th" said as s, z, t, d, f and w mixed up with v: the model hears them, but often forgets to report. Small words like "the" are left alone.
-function swappedSound({ heard, right, word }) {
-  const bones = s => [...s.replace(/[^bdfghjklmnprstvwzðθŋʃʒ]/g, '')], a = bones(heard), b = bones(right);
-  if (a.length !== b.length || /^(the|this|that|these|those|there|they|them|their|then|than|with|of|was|were|we|will|would|what|which|when|where)$/.test(word)) return null;
-  const at = b.map((x, i) => x === a[i] ? -1 : i).filter(i => i >= 0);
-  if (at.length !== 1) return null;
-  const want = b[at[0]], got = a[at[0]];
-  if (/[θð]/.test(want) && /[sztdfv]/.test(got)) return ['th', got];
-  return want === 'w' && got === 'v' || want === 'v' && got === 'w' ? [want, got] : null;
-}
-function pronunciation(r) {
-  const pairs = soundPairs(r), seen = new Set();
-  const list = (Array.isArray(r.pronunciation) ? r.pronunciation : []).slice(0, 8)
-    .map(p => ({ word: clip(p?.word, 60), sounded: clip(p?.sounded, 60), say: clip(p?.say, 60), ipa: clip(p?.ipa, 80).replace(/^[/[]|[/\]]$/g, ''), tip: tri(p?.tip, 200) }))
-    .filter(p => p.word && plain(p.word) !== plain(p.sounded))
-  // A word that by the model's own notes sounded right every time is not a mistake.
-    .filter(p => { const said = pairs.filter(x => x.word === p.word.toLowerCase()); return !said.length || said.some(x => x.heard !== x.right); })
-  // The lists do not go word by word ("ˈweɪkʌp" for "wake up"), but the right sounds are there.
-    .filter(p => pairs.length || !same(p.ipa).trim() || !same(String(r.sounds ?? '')).includes(same(p.ipa).trim()));
-  for (const x of pairs) {
-    const s = swappedSound(x); if (!s) continue;
-    list.push({ word: x.word, sounded: `/${x.heard}/`, say: x.word, ipa: x.ipa, tip: { kk: `«${s[0]}» дыбысы, «${s[1]}» емес`, ru: `Звук «${s[0]}», а не «${s[1]}»`, en: `The sound "${s[0]}", not "${s[1]}"` } });
-  }
-  return list.filter(p => { const w = p.word.toLowerCase(); return !seen.has(w) && seen.add(w); }).slice(0, 5);
-}
-
 // Reads Gemini's reply. Returns { result } to save, or { error }: 'reply' (broken) or 'language' (no English in it).
 // Scores are kept within 0-10, the total is counted here, and a "mistake" that is not in the answer is dropped.
 export function readReply(data, job) {
@@ -165,8 +122,7 @@ export function readReply(data, job) {
   // Google counts 25 tokens for a second of sound: that is how long the recording is.
   const seconds = Math.round(((data.usageMetadata?.promptTokensDetails || []).find(d => d.modality === 'AUDIO')?.tokenCount || 0) / 25);
   return { result: {
-    ...(voice ? { kind: 'speaking', said: answer, seconds, pace: seconds >= 3 ? Math.round(countWords(answer) / seconds * 60) : 0,
-      pronunciation: pronunciation(r) } : { kind: 'writing' }),
+    ...(voice ? { kind: 'speaking', said: answer, seconds, pace: seconds >= 3 ? Math.round(countWords(answer) / seconds * 60) : 0 } : { kind: 'writing' }),
     level: job.level, words: countWords(answer), minWords: +job.minWords || 0, maxWords: +job.maxWords || 0,
     criteria, total: Math.round(keys.reduce((s, k) => s + criteria[k].score, 0) / keys.length * 10),
     praise: tri(r.praise, 600), mistakes,

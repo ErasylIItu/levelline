@@ -3,7 +3,7 @@
 // Letters are not sent: the codes are on http://127.0.0.1:8793/__test together with the list of accounts.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 import { openDb, root } from './db.mjs'; import { seed, PASSWORD } from './seed.mjs';
-import { makeHandler as deleteAccount } from '../../supabase/functions/delete-account/handler.mjs'; import { makeHandler as aiEssay } from '../../supabase/functions/ai-essay/handler.mjs'; import { makeHandler as letters } from '../../supabase/functions/letters/handler.mjs';
+import { makeHandler as deleteAccount } from '../../supabase/functions/delete-account/handler.mjs'; import { makeHandler as aiEssay } from '../../supabase/functions/ai-essay/handler.mjs'; import { makeHandler as letters } from '../../supabase/functions/letters/handler.mjs'; import { makeHandler as wordCard } from '../../supabase/functions/word-card/handler.mjs'; import { makeHandler as voiceCleanup } from '../../supabase/functions/voice-cleanup/handler.mjs';
 const PORT = Number(process.env.PORT || 8793), HERE = `http://127.0.0.1:${PORT}`, LIVE = 'https://izquloyftswhpxkkdvoa.supabase.co';
 const base = await openDb(), { db, as, call } = base;
 const people = await seed(base);
@@ -15,16 +15,42 @@ const SERVER_KEY = process.env.TEST_SERVICE_KEY || crypto.randomUUID();   // the
 await db.query(`insert into pilot_private.ai_teachers (teacher_id) select teacher_id from pilot_private.workspace_core`);
 await db.query(`insert into pilot_private.ai_settings (id) select true where not exists (select 1 from pilot_private.ai_settings)`);
 await db.query(`update pilot_private.workspace_core set content = jsonb_set(content, '{classes}', (select jsonb_agg(case when x->>'id' = 'grpA' then jsonb_set(x, '{settings,ai}', '{"on":true,"voice":true,"level":"A2"}') else x end) from jsonb_array_elements(content->'classes') x))`);
+// «OpenAI» of the test copy: a few words have a real card, «kittens» is a form, «blorpt…» does not exist, any other word gets a made-up card.
+await db.query('update pilot_private.word_settings set enabled = true');
+const FAKE_WORDS = {
+  selfie: ['селфи', 'селфи', 'A2', 'noun', ['She took a selfie in front of the mountains.', 'Ол таудың алдында селфи түсірді.', 'Она сделала селфи на фоне гор.'], ['self-portrait'], ['take a selfie', 'post a selfie']],
+  binge: ['шектен тыс әуестену', 'переедание, запой (сериалов)', 'C1', 'noun', ['We watched the whole season in one weekend binge.', 'Біз бүкіл маусымды бір демалыста үзбей көріп шықтық.', 'Мы посмотрели весь сезон залпом за одни выходные.'], ['spree'], ['binge watching', 'weekend binge']],
+};
+function fakeOpenai(body) {
+  const w = body.input, f = FAKE_WORDS[w], none = { kind: 'none', better: '', en: '', kz: '', ru: '', level: 'A1', pos: 'noun', example: { en: '', kz: '', ru: '' }, synonyms: [], collocations: [] };
+  const card = /^blorpt/.test(w) ? none : w === 'kittens' ? { ...none, kind: 'form', better: 'kitten' }
+    : { kind: 'word', better: '', en: w, kz: f?.[0] || `«${w}» аудармасы (сынақ)`, ru: f?.[1] || `перевод «${w}» (тест)`, level: f?.[2] || 'B2', pos: f?.[3] || 'noun',
+      example: f ? { en: f[4][0], kz: f[4][1], ru: f[4][2] } : { en: `This is a made-up sentence with ${w}.`, kz: 'Бұл — ойдан шығарылған сөйлем.', ru: 'Это придуманное предложение.' }, synonyms: f?.[5] || [], collocations: f?.[6] || [`${w} example`] };
+  return { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(card) }] }], usage: { input_tokens: 500, output_tokens: 200 } };
+}
 function fakeGemini(body) {
   const said = JSON.stringify(body).match(/\b(goes|has went|is go)\b/)?.[0];
   const say = t => ({ kk: t, ru: t, en: t }), crit = k => [k, { score: said ? 6 : 9, comment: say(`Проверка «${k}» в тестовой копии.`) }];
   const reply = { heard: true, transcript: 'I like English very much.', praise: say('Хорошо! Это ответ выдуманного ИИ тестовой копии.'),
-    criteria: Object.fromEntries(['task', 'grammar', 'vocabulary', 'coherence', 'fluency', 'pronunciation'].map(crit)),
+    criteria: Object.fromEntries(['task', 'grammar', 'vocabulary', 'coherence', 'fluency'].map(crit)),
     mistakes: said ? [{ wrong: said, right: 'go', why: say('После I глагол без -s.'), hint: say('Посмотрите на глагол после I.') }] : [],
     words: [{ word: 'usually', level: 'A2', meaning: say('обычно') }], improved: 'I get up at seven and I go to work.', next: say('Попробуйте добавить время к каждому действию.') };
   return { candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 100 } };
 }
-const FUNCTIONS = { 'ai-essay': aiEssay({ url: HERE, publicKey: 'test-key', secretKey: SERVER_KEY, geminiKey: 'test', gemini: `${HERE}/__gemini`, background: w => w.catch(e => console.error('ai', e)) }), 'delete-account': deleteAccount({ url: HERE, publicKey: 'test-key', secretKey: SERVER_KEY }), letters: letters({ url: HERE, secretKey: SERVER_KEY, mailKey: 'test', mailFrom: 'test@test.local', mailUrl: `${HERE}/__mail` }) };
+const FUNCTIONS = { 'word-card': wordCard({ url: HERE, publicKey: 'test-key', secretKey: SERVER_KEY, ai: { provider: 'openai', key: 'test', url: `${HERE}/__openai` } }), 'voice-cleanup': voiceCleanup({ url: HERE, secretKey: SERVER_KEY }), 'ai-essay': aiEssay({ url: HERE, publicKey: 'test-key', secretKey: SERVER_KEY, geminiKey: 'test', gemini: `${HERE}/__gemini`, background: w => w.catch(e => console.error('ai', e)) }), 'delete-account': deleteAccount({ url: HERE, publicKey: 'test-key', secretKey: SERVER_KEY }), letters: letters({ url: HERE, secretKey: SERVER_KEY, mailKey: 'test', mailFrom: 'test@test.local', mailUrl: `${HERE}/__mail` }) };
+// Old voice answers for the deletion after 3 months: student 4's course is long over, student 5 still studies, student 3 has no start date.
+{
+  const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, admin = { id: id(1), email: 'admin@test.local' };
+  const wav = Buffer.alloc(44 + 16000); wav.write('RIFF', 0); wav.writeUInt32LE(36 + 16000, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(16000, 40);
+  for (let i = 0; i < 16000; i++) wav[44 + i] = 128 + 40 * Math.sin(i / 3);
+  const put = async (n, name, type = 'audio/wav') => { await db.query('insert into storage.objects (bucket_id, name, metadata) values ($1, $2, $3::text::jsonb)', ['answers', `${id(n)}/${name}`, JSON.stringify({ size: wav.length, mimetype: type })]); files.set(`answers/${id(n)}/${name}`, { data: wav, type, key: crypto.randomUUID() }); };
+  for (const [n, start] of [[24, '2026-01-10'], [25, '2026-11-01'], [23, null]]) {
+    await put(n, 'voice-one.wav'); await put(n, 'draft-one.wav'); await put(n, 'photo-one.jpg', 'image/jpeg');
+    await call({ id: id(n), email: `student${n - 20}@test.local` }, 'prototype_submit', { p_class: 'grpA', p_lesson: 'les1', p_exercise: 'ex1_9', p_value: { audio: `storage:answers/${id(n)}/voice-one.wav` } });
+    await call(admin, 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_9', p_student: id(n), p_text: 'Хорошее произношение.', p_mark: 5 });
+    if (start) await call(admin, 'prototype_term_save', { p_student: id(n), p_term: { start } });
+  }
+}
 const b64 = v => Buffer.from(JSON.stringify(v)).toString('base64url');
 const fail = (status, code, message) => Object.assign(new Error(message), { http: status, code });
 const userBy = async (col, v) => (await db.query(`select * from auth.users where ${col} = $1`, [v])).rows[0];
@@ -100,6 +126,7 @@ async function storage(q, r, p, raw, who) {
     if (data.length > b.file_size_limit) throw fail(413, '413', 'The object exceeded the maximum allowed size');
     try { await as(who, tx => tx.query('insert into storage.objects (bucket_id, name) values ($1, $2)', [m[1], m[2]])); }
     catch (e) { throw fail(e.code === '23505' ? 409 : 403, e.code, e.message); }
+    await db.query('update storage.objects set metadata = $3::text::jsonb where bucket_id = $1 and name = $2', [m[1], m[2], JSON.stringify({ size: data.length, mimetype: type })]);
     files.set(`${m[1]}/${m[2]}`, { data, type, key: crypto.randomUUID() }); return json(r, 200, { Id: crypto.randomUUID(), Key: `${m[1]}/${m[2]}` });
   }
   throw fail(404, '404', 'not in the test copy: ' + p);
@@ -133,6 +160,7 @@ http.createServer(async (q, r) => {
       return json(r, 200, {});
     }
     if (p.startsWith('/__gemini')) { await new Promise(ok => setTimeout(ok, 1500)); return json(r, 200, fakeGemini(body)); }
+    if (p === '/__openai/v1/responses') { await new Promise(ok => setTimeout(ok, 2500)); return json(r, 200, fakeOpenai(body)); }
     if (p === '/__test') { r.writeHead(200, { 'content-type': TYPES['.html'] }); return r.end(page()); }
     if (p.startsWith('/auth/v1/')) { const out = await auth(p.slice(9), url, body, who); return json(r, out === null ? 204 : 200, out); }
     if (p.startsWith('/rest/v1/rpc/')) return json(r, 200, await call(who, p.slice(13), body || {}));

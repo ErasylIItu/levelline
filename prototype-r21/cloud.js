@@ -270,7 +270,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_answers_part', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_voice_admin', 'prototype_word_cards', 'prototype_word_admin', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_answers_part', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -418,7 +418,7 @@ async function openCloud() {
   let refreshInFlight = null, queued = 0, conflict = false, sessionEnded = false, uploading = 0;
   let unsavedWork = false, saveTries = 0, saveTimer = 0, lostSaves = [];
   const mediaCache = new Map();
-  let lettersAsked = null;
+  let lettersAsked = null, voiceAsked = null;
 
   /* Lessons the browser already has (20261222000100_state_lean.sql). The full state carries the whole text of every
      lesson the person can see, again at every refresh. The browser keeps each lesson it got with its md5 (IndexedDB,
@@ -480,6 +480,7 @@ async function openCloud() {
     state.lessons = lessons;
     return state;
   }
+  const voiceRun = async () => { try { await client.functions.invoke('voice-cleanup', { body: {} }); } catch { /* the next visit or the cron does it */ } };   // the database decides what is due and only where an admin turned it on
   const letters = () => client.functions.invoke('letters', { body: {} }).catch(() => {});   // letters wait in the database, this only wakes the sender
 
   /* Words are saved one by one (20261220000100_student_words.sql): the server gets only the words that changed or were
@@ -586,6 +587,8 @@ async function openCloud() {
       // Admins: requests for access and the invite links.
       if (state.teacher) { try { access = await rpc('prototype_access_admin') || access; } catch { /* older database */ } }
       // A new admin has asked for access: the server function sends the letter about it.
+      // An admin came: recordings whose time is over are deleted (the server's cron does the same every night).
+      if (state.teacher && voiceAsked !== state.actor) { voiceAsked = state.actor; voiceRun(); }
       if (state.pending === 'wait' && lettersAsked !== state.actor) { lettersAsked = state.actor; letters(); }
       seenMark = mark; lastFull = Date.now();
     })();
@@ -901,6 +904,16 @@ async function openCloud() {
       return at;
     },
     // AI feedback for essays (ai.js). Sending the same id twice is safe: the server only says how that check goes.
+    // Word cards made by the AI (wordcards.js, 20261224000200_word_cards.sql).
+    wordCards: since => rpc('prototype_word_cards', { p_since: since }), wordAdmin: () => rpc('prototype_word_admin'),
+    wordSettings: ({ p_on = null, p_per_student = null, p_per_day = null }) => rpc('prototype_word_settings', { p_on, p_per_student, p_per_day }),
+    wordEdit: (id, card) => rpc('prototype_word_edit', { p_id: id, p_card: card }), wordDrop: (id, off) => rpc('prototype_word_drop', { p_id: id, p_off: off }),
+    async wordMake(word) {
+      const { data, error } = await client.functions.invoke('word-card', { body: { word } });
+      if (!error) return data;
+      let why = {}; try { why = await error.context.json(); } catch {}
+      throw Object.assign(new Error(why.message || error.message), { code: why.code });
+    },
     async aiSend(body) {
       const { data, error } = await client.functions.invoke('ai-essay', { body });
       if (!error) return data;
@@ -917,6 +930,7 @@ async function openCloud() {
     async aiMark(id, index, off) { return rpc('prototype_ai_mark', { p_id: id, p_index: index, p_off: off }); },
     async aiAllowed() { return rpc('prototype_ai_allowed', {}); },
     async comment(cid, ex, student, body, mark = null, verdict = null) { return rpc('prototype_comment', { p_class: cid, p_exercise: ex, p_student: student, p_text: body, ...(mark ? { p_mark: mark } : {}), ...(verdict ? { p_verdict: verdict } : {}) }); },
+    voiceAdmin: () => rpc('prototype_voice_admin'), voiceSet: on => rpc('prototype_voice_set', { p_on: on }), voiceRun,
     termSave: (student, term) => rpc('prototype_term_save', { p_student: student, p_term: term }),
     attempts: (cid, ex, student) => rpc('prototype_attempts', { p_class: cid, p_exercise: ex, p_student: student }),
   };

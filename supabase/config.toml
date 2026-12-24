@@ -12,3 +12,11 @@ verify_jwt = false
 [functions.letters]
 # Takes nothing from the caller: it only sends what already waits in the database.
 verify_jwt = false
+
+[functions.voice-cleanup]
+# Takes nothing from the caller: the database decides what is deleted and only where an admin turned it on.
+verify_jwt = false
+
+[functions.word-card]
+# The database checks the login itself (prototype_word_begin).
+verify_jwt = false
