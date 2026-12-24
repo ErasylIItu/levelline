@@ -68,7 +68,7 @@ T.video_quiz = {
   def: () => ({ url: '', qs: [{ at: 20, q: 'What is the main idea?', opts: [{ t: 'Вариант A', c: true }, { t: 'Вариант B', c: false }] }] }),
   render: (ex, st) => {
     const url = safeLink(ex.data.url), id = ytId(ex.data.url || '');
-    const player = id ? `<div class="ratio"><iframe data-vq-yt="${esc(id)}" id="vq-${esc(ex.id)}-${hashStr(st.k)}" src="https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(ex.title || 'Видео')}"></iframe></div>`
+    const player = id ? `<div class="ratio"><iframe data-vq-yt="${esc(id)}" id="vq-${esc(ex.id)}-${hashStr(st.k)}" src="https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(richPlain(ex.title) || 'Видео')}"></iframe></div>`
       : url ? `<div class="ratio"><video data-vq-video src="${esc(url)}" controls playsinline preload="metadata"></video></div>`
       : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или загрузите видеофайл');
     const qs = ex.data.qs.map((q, qi) => {
@@ -77,9 +77,9 @@ T.video_quiz = {
         let c = sel.includes(oi) ? 'sel' : '';
         if (st.res) { if (sel.includes(oi)) c = (q.multi != null ? st.res[qi] : o.c) ? 'ok' : 'bad'; else if (st.reveal && o.c) c = 'ok'; }
         else if (st.reveal && o.c) c += ' ok';
-        return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="vq-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span>${esc(o.t)}</button>`;
+        return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="vq-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span><span class="opt-text">${richText(o.t)}</span></button>`;
       }).join('');
-      return `<div class="q vq-q" data-vq-at="${+q.at || 0}" data-vq-i="${qi}"><div class="q-t"><button type="button" class="vq-time" data-act="vq-seek" data-t="${+q.at || 0}" title="Перейти к этому месту видео">${I('play', 's16')} ${fmtClock(+q.at || 0)}</button><span class="question-text">${esc(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${opts}</div></div>`;
+      return `<div class="q vq-q" data-vq-at="${+q.at || 0}" data-vq-i="${qi}"><div class="q-t"><button type="button" class="vq-time" data-act="vq-seek" data-t="${+q.at || 0}" title="Перейти к этому месту видео">${I('play', 's16')} ${fmtClock(+q.at || 0)}</button><span class="question-text">${richText(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${opts}</div></div>`;
     }).join('');
     return `<div class="vq" data-vq>${player}${st.inter ? '<p class="hint mt-s">Видео остановится в нужный момент — ответьте на вопрос и продолжайте смотреть.</p>' : ''}<div class="vq-list mt">${qs}</div></div>`;
   },
@@ -169,7 +169,7 @@ T.pdf = {
   render: ex => {
     const url = safeLink(ex.data.url);
     if (!url) return emptyBox('fileText', 'PDF ещё не добавлен', ex.data.url ? 'Ссылка на документ должна начинаться с https://' : 'Учитель скоро прикрепит документ.');
-    return `<div class="pdf-box"><iframe src="${esc(url)}#view=FitH" title="${esc(ex.data.name || ex.title || 'PDF-документ')}" loading="lazy"></iframe></div>
+    return `<div class="pdf-box"><iframe src="${esc(url)}#view=FitH" title="${esc(ex.data.name || richPlain(ex.title) || 'PDF-документ')}" loading="lazy"></iframe></div>
       <div class="row wrap gap-s mt-s"><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">${I('right', 's16')} Открыть на весь экран</a>${ex.data.name ? `<span class="small muted">${esc(ex.data.name)}</span>` : ''}</div>`;
   },
   editor: ex => `<span class="label">PDF-файл</span><div class="rec">${ex.data.url ? `<span class="ibox">${I('fileText')}</span><span class="grow small b">${esc(ex.data.name || 'Документ прикреплён')}</span>` : `<span class="ibox">${I('fileText')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${ex.data.url ? 'Заменить' : 'Загрузить PDF'}<input type="file" accept="application/pdf" data-upload-pdf hidden></label></div>
@@ -193,7 +193,7 @@ function embedFrom(input, hosts) {
 const embedHeight = (ex, slides) => slides && (+ex.data.height || 0) < 800 ? '' : ` style="height:${Math.max(240, Math.min(900, +ex.data.height || 480))}px"`;
 const embedFrame = (url, ex, label, slides) => {
   const height = embedHeight(ex, slides);
-  return `<div class="embed-box${height ? '' : ' fit'}"${height}><div class="embed-in"><iframe src="${esc(url)}" loading="lazy" allowfullscreen allow="fullscreen; autoplay" referrerpolicy="strict-origin-when-cross-origin" title="${esc(ex.title || label)}"></iframe><button type="button" class="btn icon embed-close" data-act="embed-close" aria-label="Закрыть">${I('x')}</button></div></div>`;
+  return `<div class="embed-box${height ? '' : ' fit'}"${height}><div class="embed-in"><iframe src="${esc(url)}" loading="lazy" allowfullscreen allow="fullscreen; autoplay" referrerpolicy="strict-origin-when-cross-origin" title="${esc(richPlain(ex.title) || label)}"></iframe><button type="button" class="btn icon embed-close" data-act="embed-close" aria-label="Закрыть">${I('x')}</button></div></div>`;
 };
 function embedType(label, icon, hosts, help, toEmbed, slides = false) {
   return {
@@ -272,7 +272,7 @@ T.diagram = {
     const d = ex.data, pts = d.points || [];
     if (!d.img) return emptyBox('target', 'Картинка не добавлена', st.ctx.teacher ? 'Загрузите картинку и отметьте точки в редакторе.' : 'Учитель скоро добавит задание.');
     const cls_ = i => st.res ? (st.res[i] ? 'ok' : 'bad') : '';
-    return `<div class="diagram"><img src="${esc(d.img)}" alt="${esc(ex.title || 'Картинка')}">${pts.map((p, i) => `<span class="dg-pin ${cls_(i)}" style="left:${+p.x}%;top:${+p.y}%">${i + 1}</span>`).join('')}</div>
+    return `<div class="diagram"><img src="${esc(d.img)}" alt="${esc(richPlain(ex.title) || 'Картинка')}">${pts.map((p, i) => `<span class="dg-pin ${cls_(i)}" style="left:${+p.x}%;top:${+p.y}%">${i + 1}</span>`).join('')}</div>
       <div class="dg-list">${pts.map((p, i) => `<label class="dg-row"><span class="dg-num ${cls_(i)}">${i + 1}</span><input class="gap ${cls(st.res, i)}" data-gi="${i}" value="${esc(st.d.g?.[i] || '')}" ${st.inter ? '' : 'disabled'} aria-label="Подпись к точке ${i + 1}" autocomplete="off" spellcheck="false">${st.reveal && (!st.res || !st.res[i]) && p.a ? `<span class="right-ans">${esc(String(p.a).split('/')[0])}</span>` : ''}</label>`).join('')}</div>`;
   },
   eval: (ex, d) => (ex.data.points || []).map((p, i) => String(p.a || '').split('/').map(norm).includes(norm(d.g?.[i]))),

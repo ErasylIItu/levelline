@@ -3,10 +3,42 @@
    Student side: cabinet, lessons; shared settings
    ========================================================= */
 let LP = null; // current lesson progress context for live updates
+/* The percent of the lesson: the server counts it, the page asks after every answer (prototype_lesson_score). */
+const LSC = {};   // 'group|lesson' -> { got, total, need, passed, ex: { id: [points, all] } }
+const lscKey = () => LP && `${LP.sid}|${LP.cid}|${LP.l.id}`;
+let scoreBusy = null, scoreAgain = false;
+function scoreLoad() {
+  if (!LL_CLOUD || !LP) return Promise.resolve();
+  if (scoreBusy) { scoreAgain = true; return scoreBusy; }
+  const key = lscKey(), { cid, l } = LP;
+  return scoreBusy = Cloud.lessonScore(cid, l.id).then(now => {
+    const before = LSC[key]; LSC[key] = now;
+    const box = lscKey() === key && $('#lesson-progress');
+    if (box) { box.outerHTML = lessonProgressHtml(); lionMount(); }
+    if (before && !before.passed && now.passed && now.need) { toast('Нужный процент набран — урок пройден', 'ok'); Cloud.refresh().then(() => render()).catch(() => {}); }
+  }).catch(() => {}).finally(() => { scoreBusy = null; if (scoreAgain) { scoreAgain = false; scoreLoad(); } });
+}
+const scoreLow = s => !!s?.need && !s.passed && s.got * 100 < s.need * s.total;
+const secPoints = (sec, s) => sec.ex.reduce((sum, e) => { const p = s.ex[e.id]; return p ? [sum[0] + p[0], sum[1] + p[1]] : sum; }, [0, 0]);
+function scoreHtml() {
+  const s = LSC[lscKey()]; if (!s?.need || !s.total) return '';
+  const pct = scorePct([s.got, s.total]);
+  return `<div class="score-box"><div class="row"><span class="small b grow">Результат урока</span><b class="${scoreLow(s) ? '' : 'score-ok'}">${pct}%</b></div>
+    <div class="score-bar"><i style="width:${pct}%"></i><u style="left:${s.need}%"></u></div>
+    <div class="xs muted mt-s">${s.passed ? 'Урок пройден' : scoreLow(s) ? `Для следующего урока нужно ${s.need}%` : 'Осталось сдать итоговый тест'}</div>
+    <ul class="score-secs">${LP.l.sections.map((sec, i) => { const p = secPoints(sec, s); return p[1] ? `<li><a href="#/s/lesson/${LP.cid}/${LP.l.id}?s=${i}"><span class="grow">${esc(sec.title)}</span><b>${scorePct(p)}%</b></a></li>` : ''; }).join('')}</ul></div>`;
+}
+// The lesson cannot be finished yet: where the points were lost.
+function scoreLowDialog({ lesson, classroom }, s) {
+  const rows = lesson.sections.map((sec, i) => ({ sec, i, p: secPoints(sec, s), ex: sec.ex.find(e => s.ex[e.id] && s.ex[e.id][0] < s.ex[e.id][1]) })).filter(x => x.ex);
+  openLessonFinishDialog(`<div class="finish-header"><div class="finish-icon finish-warning">${I('target', 's24')}</div><h2 id="finish-title" tabindex="-1" autofocus>Пока ${scorePct([s.got, s.total])}%, нужно ${s.need}%</h2><p>Исправьте ошибки или сделайте пропущенные задания. Попыток сколько угодно, засчитывается лучший результат.</p></div>
+    <ul class="finish-section-list">${rows.map(x => `<li><button type="button" data-act="lesson-fix" data-s="${x.i}" data-e="${x.ex.id}"><span>${esc(x.sec.title)}</span><strong>${scorePct(x.p)}%</strong>${I('right', 's16')}</button></li>`).join('')}</ul>
+    <div class="modal-actions finish-actions"><button class="btn primary" data-act="lesson-fix" data-s="${rows[0]?.i ?? 0}" data-e="${rows[0]?.ex.id || ''}">К заданиям</button></div>`);
+}
 function lessonProgressHtml() {
   if (!LP) return '';
   const s = lessonStats(LP.l, LP.sid, LP.cid);
-  return `<div class="toc" id="lesson-progress"><div class="toc-head">${I('target', 's16')} Прогресс урока</div><div style="padding:0 8px 8px"><div class="row"><div class="bar grow ${s.pct === 100 ? 'ok' : ''}" role="progressbar" aria-label="Выполнено заданий" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div><span class="small b">${s.pct}%</span></div><div class="xs muted mt-s">${s.done} из ${s.total} ${plural(s.total, 'задания', 'заданий', 'заданий')} выполнено${s.finished ? ' · урок завершён' : ''}</div></div></div>`;
+  return `<div class="toc" id="lesson-progress"><div class="toc-head">${I('target', 's16')} Прогресс урока</div><div style="padding:0 8px 8px"><div class="row"><div class="bar grow ${s.pct === 100 ? 'ok' : ''}" role="progressbar" aria-label="Выполнено заданий" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div><span class="small b">${s.pct}%</span></div><div class="xs muted mt-s">${s.done} из ${s.total} ${plural(s.total, 'задания', 'заданий', 'заданий')} выполнено${s.finished ? ' · урок завершён' : ''}</div>${scoreHtml()}</div></div>`;
 }
 const myComments = u => Object.entries(S.comments).filter(([k]) => k.startsWith(u.id + '|')).map(([k, c]) => ({ k, c, exId: k.split('|')[2], cid: k.split('|')[1] })).sort((a, b) => b.c.at - a.c.at);
 
@@ -164,16 +196,16 @@ function studentClassModal(cid) {
   // Open lessons and the ones waiting for the previous lesson; closed ones are not shown.
   const list = c.lessons.map(cl => ({ cl, state: lessonState(c, cl, u.id) })).filter(x => x.state !== 'closed' && (x.state === 'locked' || lessonOf(x.cl.id)));
   const open = list.filter(x => x.state === 'open');
-  const passed = open.filter(({ cl }) => cl.passed || lessonStats(lessonOf(cl.id), u.id, cid).finished).length;
+  const passed = open.filter(({ cl }) => lessonPassedBy(c, cl, u.id) || lessonStats(lessonOf(cl.id), u.id, cid).finished).length;
   const row = ({ cl, state }, i) => {
     if (state === 'locked') {
       const prev = gateLesson(c, cl, u.id), prevTitle = prev && (lessonOf(prev.id)?.title || prev.title);
       return `<div class="lesson-row mobile-summary modal-lesson-row is-locked"><span class="num">${I('lock', 's16')}</span><div class="grow"><div class="b">${esc(lessonOf(cl.id)?.title || cl.title || 'Урок')}</div><div class="xs muted mt-s">${prevTitle ? `Откроется, когда вы пройдёте урок «${esc(prevTitle)}»` : 'Откроется после предыдущего урока'}</div></div><span class="badge">${I('lock')} Закрыт</span></div>`;
     }
-    const l = lessonOf(cl.id), s = lessonStats(l, u.id, cid), done = cl.passed || s.finished;
+    const l = lessonOf(cl.id), s = lessonStats(l, u.id, cid), done = lessonPassedBy(c, cl, u.id) || s.finished;
     const f = finalStatus(cid, cl.id, u.id);
     const testBadge = !f || !f.used ? '' : f.passed ? `<span class="badge ok">${I('award')} Тест ${f.best} из ${f.total}</span>` : `<span class="badge warn">${I('award')} Тест ${f.best} из ${f.total}</span>`;
-    return `<div class="lesson-row mobile-summary modal-lesson-row"><span class="num ${done ? 'ok' : ''}">${done ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b">${esc(l.title)}</div><div class="class-lesson-status"><div class="bar grow" role="progressbar" aria-label="Выполнено заданий" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div><span class="xs muted">${done ? `Завершён${s.pct < 100 && s.total ? ` · ${s.pct}% выполнено` : ''}` : s.pct === 100 ? 'Готов к завершению' : s.done ? `${s.pct}% выполнено` : 'Ещё не начат'}</span>${testBadge}</div></div><a class="btn sm mobile-action ${done ? '' : 'primary'}" href="#/s/lesson/${c.id}/${cl.id}?s=${!done && s.pct === 100 ? l.sections.length - 1 : !done && s.done ? nextLessonSection(l, u.id, cid) : 0}" data-act="modal-close">${done ? 'Открыть снова' : s.pct === 100 ? 'Завершить' : s.done ? 'Продолжить' : 'Открыть урок'}</a></div>`;
+    return `<div class="lesson-row mobile-summary modal-lesson-row"><span class="num ${done ? 'ok' : ''}">${done ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b">${esc(l.title)}</div><div class="class-lesson-status"><div class="bar grow" role="progressbar" aria-label="Выполнено заданий" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div><span class="xs muted">${done ? `${s.finished ? 'Завершён' : 'Пройден'}${s.pct < 100 && s.total ? ` · ${s.pct}% выполнено` : ''}` : s.pct === 100 ? 'Готов к завершению' : s.done ? `${s.pct}% выполнено` : 'Ещё не начат'}</span>${scoreBadge(c, cl, u.id)}${testBadge}</div></div><a class="btn sm mobile-action ${done ? '' : 'primary'}" href="#/s/lesson/${c.id}/${cl.id}?s=${!done && s.pct === 100 ? l.sections.length - 1 : !done && s.done ? nextLessonSection(l, u.id, cid) : 0}" data-act="modal-close">${done ? 'Открыть снова' : s.pct === 100 ? 'Завершить' : s.done ? 'Продолжить' : 'Открыть урок'}</a></div>`;
   };
   openModal(`<div class="row mb">${coverEl(c)}<div class="grow"><h2 style="margin:0;padding:0">${esc(c.title)}</h2><p class="small muted">Пройдено ${passed} из ${open.length} · преподаватель ${esc((c.curator?.name || userById(c.teacherId)?.name) || '')}</p></div><a class="btn sm" href="#/s/path/${c.id}" data-act="modal-close">${I('sortList', 's16')} Мой путь</a></div>
     <div>${list.length ? list.map(row).join('') : emptyBox('lock', 'Уроки ещё закрыты', 'Преподаватель откроет урок, и он появится здесь.')}</div>`, 'lg student-class-dialog');
@@ -183,12 +215,13 @@ function viewSLesson(cid, lid, q) {
   const state = cl && c.students.includes(u.id) ? lessonState(c, cl, u.id) : 'closed';
   if (state === 'locked') {
     const prev = gateLesson(c, cl, u.id), prevTitle = prev && (lessonOf(prev.id)?.title || prev.title);
-    const f = prev && finalStatus(cid, prev.id, u.id);
-    return emptyBox('lock', 'Урок пока закрыт', f ? `Сдайте итоговый тест урока «${prevTitle}»: нужно ${f.pass} из ${f.total}.` : prevTitle ? `Откроется, когда вы завершите урок «${prevTitle}».` : 'Откроется после предыдущего урока.', `<a class="btn mt" href="${prev && lessonOf(prev.id) ? `#/s/lesson/${cid}/${prev.id}` : '#/s/home'}">${prev && lessonOf(prev.id) ? 'К предыдущему уроку' : 'На главную'}</a>`);
+    const last = prev && finalStatus(cid, prev.id, u.id), f = last && !last.passed ? last : null;
+    return emptyBox('lock', 'Урок пока закрыт', f ? `Сдайте итоговый тест урока «${prevTitle}»: нужно ${f.pass} из ${f.total}.` : prevTitle && classNeed(c) ? `Откроется, когда вы наберёте ${classNeed(c)}% в уроке «${prevTitle}». Сейчас: ${scorePct(prev.score)}%.` : prevTitle ? `Откроется, когда вы завершите урок «${prevTitle}».` : 'Откроется после предыдущего урока.', `<a class="btn mt" href="${prev && lessonOf(prev.id) ? `#/s/lesson/${cid}/${prev.id}` : '#/s/home'}">${prev && lessonOf(prev.id) ? 'К предыдущему уроку' : 'На главную'}</a>`);
   }
   if (!c || !l || !cl || !c.students.includes(u.id)) return emptyBox('lock', 'Урок недоступен', 'Возможно, преподаватель его ещё не открыл.', '<a class="btn mt" href="#/s/home">На главную</a>');
   if (state !== 'open') return emptyBox('lock', 'Урок закрыт', 'Преподаватель откроет его позже — вы получите уведомление.', '<a class="btn mt" href="#/s/home">На главную</a>');
   if (!LP || LP.l !== l || LP.cid !== cid) LP = { l, sid: u.id, cid };
+  if (!LSC[lscKey()] || q.s !== LP.s) { LP.s = q.s; scoreLoad(); }
   const ctx = { who: u.id, cid, mode: 'student', teacher: false, noReveal: LL_CLOUD || c.settings.hideAnswers,
     finished: LL_CLOUD && lessonStats(l, u.id, cid).finished };
   const detail = l.overview ? `<div class="lesson-overview"><span>${esc(l.overview.level)}</span><span>${I('clock', 's16')} ${l.overview.minutes} мин</span></div><p lang="en">${esc(l.overview.description)}</p>` : `<p>${esc(c.title)} · ${esc((c.curator?.name || userById(c.teacherId)?.name) || '')}</p>`;
@@ -272,11 +305,13 @@ function openLessonFinishDialog(html, cls = 'finish-dialog') {
   $('#modal-root .modal')?.setAttribute('aria-labelledby', 'finish-title');
 }
 
-function requestLessonFinish() {
+async function requestLessonFinish() {
+  if (LL_CLOUD && LP && !lessonStats(LP.l, LP.sid, LP.cid).finished) await scoreLoad();
   const context = studentLessonContext();
   if (!context) return;
   const { lesson, classroom, sid } = context;
   if (lessonStats(lesson, sid, classroom.id).finished) { showLessonResults(context, false); return; }
+  if (scoreLow(LSC[lscKey()])) { scoreLowDialog(context, LSC[lscKey()]); return; }
   const { sections, remaining } = lessonFinishSummary(lesson, classroom, sid);
   if (!remaining) { finishStudentLesson(); return; }
   const missing = sections.filter(section => section.missing.length);
@@ -358,6 +393,10 @@ const SACT = {
   'lesson-finish': () => requestLessonFinish(),
   'lesson-confirm': () => finishStudentLesson(true),
   'lesson-return': el => returnToLessonTask(Number(el.dataset.section)),
+  'lesson-fix': el => {
+    const { s, e } = el.dataset, hash = `#/s/lesson/${LP.cid}/${LP.l.id}?s=${s}&exercise=${encodeURIComponent(e)}`;
+    closeModal(); if (location.hash === hash) scrollToLessonExercise(e); else location.hash = hash;
+  },
   's-class': el => studentClassModal(el.dataset.c),
   's-goal': el => { (S.prefs[me().id] ||= { modes: ['choose'], per: 10 }).goal = Number(el.dataset.v); save(); render(); toast('Цель на день сохранена', 'ok'); },
   's-cview': el => { (S.prefs[me().id] ||= { modes: ['choose'], per: 10 }).cview = el.dataset.v; save(); render(); },

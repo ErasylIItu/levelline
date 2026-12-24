@@ -24,7 +24,8 @@ const isCold = (cid, lid) => LL_CLOUD && (S.coldLessons || []).includes(`${cid}|
    «Previous» skips lessons that are closed for this student: students cannot see or pass them, so an
    'auto' lesson right after a closed one would stay locked for ever. With no such lesson it is open.
    The previous lesson is passed when its final test reached the pass mark, or — with no final test —
-   when the student completed it, or when the teacher marked it passed. */
+   when the student completed it, or when the teacher marked it passed.
+   Since 20261225000100_lesson_percent.sql: also when the student has the percent of the whole lesson (classNeed). */
 const FINAL_TYPES = ['test', 'test_timed'];
 const isFinalTest = ex => !!ex?.final && FINAL_TYPES.includes(ex.type);
 const finalCount = ex => ex?.data?.qs?.length || 0;
@@ -40,10 +41,18 @@ function finalStatus(cid, lid, sid) {
   const total = finalCount(ex), pass = finalPass(ex), used = Math.round(+A?.tries) || A?.attempts?.length || 0, best = Math.round(+A?.best) || 0;
   return { ex, total, pass, used, best, passed: best >= pass, at: A?.at || 0 };
 }
+const NEED_DEFAULT = 80;
+const classNeed = c => LL_CLOUD ? c?.need ?? NEED_DEFAULT : 0;   // 0: no percent, the lesson has to be finished
+const scoreOf = (c, cl, sid) => cl.score || S.scores?.[`${sid}|${c.id}|${cl.id}`] || null;   // [points, all points, passed for good]
+const scorePct = s => s?.[1] ? Math.floor(s[0] / s[1] * 100) : 0;
+const scoreBadge = (c, cl, sid) => { const s = scoreOf(c, cl, sid), need = classNeed(c); return !need || !s?.[1] ? '' : `<span class="badge ${lessonPassedBy(c, cl, sid) ? 'ok' : 'warn'}">Результат ${scorePct(s)}%</span>`; };
 function lessonPassedBy(c, cl, sid) {
+  if ('won' in cl) return cl.won;   // a student's view from the server
   if (cl.passed) return true;
-  const f = finalStatus(c.id, cl.id, sid);
-  if (f) return f.passed;
+  const f = finalStatus(c.id, cl.id, sid), need = classNeed(c), s = scoreOf(c, cl, sid);
+  if (f && !f.passed) return false;
+  if (f && !need) return true;
+  if (s && (s[2] || need > 0 && s[1] > 0 && s[0] * 100 >= need * s[1])) return true;
   return Boolean(S.lessonCompletions?.[lessonCompletionKey(sid, c.id, cl.id)]);
 }
 // 'open' | 'locked' (waits for the previous lesson) | 'closed'
@@ -147,7 +156,7 @@ function studentAnswersPage(u, q) {
     const finBadge = g.fin ? `<span class="badge ${g.fin.passed ? 'ok' : g.fin.used ? 'warn' : ''}">${I('award')} Итоговый тест: ${g.fin.used ? `${g.fin.best} из ${g.fin.total}` : 'ещё не сдан'}</span>` : '';
     const rows = g.items.map(p => {
       const cm = p.cm && p.commented ? `<div class="xs muted answer-comment">${markBadge(p.cm)} ${p.cm.text ? `${I('msg', 's16')} ${esc(p.cm.text.length > 90 ? p.cm.text.slice(0, 90) + '…' : p.cm.text)}` : ''}</div>` : '';
-      return `<div class="list-row teacher-answer-row"><span class="ibox sm">${I(T[p.ex.type].icon)}</span><div class="grow"><div class="b">${esc(p.ex.title || T[p.ex.type].label)}</div><div class="meta">${esc(g.l.sections[p.si]?.title || '')} · ${esc(T[p.ex.type].label)} · ${ago(p.a.at)}</div>${cm}</div>${answerScoreBadge(p.a, p.ex)}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${g.c.id}/${g.l.id}?as=${st.id}&s=${p.si}">Открыть</a></div>`;
+      return `<div class="list-row teacher-answer-row"><span class="ibox sm">${I(T[p.ex.type].icon)}</span><div class="grow"><div class="b">${esc(exName(p.ex))}</div><div class="meta">${esc(g.l.sections[p.si]?.title || '')} · ${esc(T[p.ex.type].label)} · ${ago(p.a.at)}</div>${cm}</div>${answerScoreBadge(p.a, p.ex)}${p.waiting ? '<span class="badge warn">Ждёт комментария</span>' : p.commented ? `<span class="badge ok">${I('check')} Прокомментировано</span>` : ''}<a class="btn sm mobile-action ${p.waiting ? 'primary' : ''}" href="#/t/view/${g.c.id}/${g.l.id}?as=${st.id}&s=${p.si}">Открыть</a></div>`;
     }).join('');
     return `<div class="card mb"><div class="card-head"><div class="grow"><h3 style="margin:0">${esc(g.l.title)}</h3><div class="meta">${esc(g.c.title)} · ${g.stats.done} из ${g.stats.total} заданий${g.stats.finished ? ' · урок завершён' : ''}</div></div>${finBadge}<a class="btn sm" href="#/t/view/${g.c.id}/${g.l.id}?as=${st.id}">Весь урок ${I('right', 's16')}</a></div>${rows || '<p class="small muted">Новых ответов в этом уроке нет.</p>'}</div>`;
   }).join('');
@@ -190,7 +199,7 @@ function viewTHome(q, inbox = false) {
     body = `${cabinetStats()}
     <div class="grid teacher-overview">
       <div class="card teacher-class-card"><div class="card-head"><h2>${canEdit(u) ? 'Группы' : 'Мои группы'}</h2><a class="btn sm ghost" href="#/t/classes">${canEdit(u) ? 'Все курсы' : 'Все группы'} ${I('right', 's16')}</a></div>${classes.length ? classes.slice(0, 5).map(c => { const open = c.lessons.filter(x => lessonMode(x) !== 'closed' && lessonOf(x.id)); let sum = 0, n = 0; open.forEach(x => c.students.forEach(sid => { sum += lessonStats(lessonOf(x.id), sid, c.id).pct; n++; })); const pct = n ? Math.round(sum / n) : 0; const na = pend.filter(p => p.c.id === c.id).length; return `<div class="list-row mobile-summary">${coverEl(c)}<div class="grow"><div class="b">${esc(c.title)}</div>${courses().length > 1 ? `<div class="meta" translate="no">${esc(courseOf(c)?.title)}</div>` : ''}<div class="meta">${c.students.length} ${plural(c.students.length, 'студент', 'студента', 'студентов')} · открыто ${open.length} из ${c.lessons.length} ${plural(c.lessons.length, 'урока', 'уроков', 'уроков')}</div></div><div class="mobile-meter"><div class="row gap-s">${na ? `<span class="badge warn">${I('msg')} ${na}</span>` : ''}<div class="bar grow"><i style="width:${pct}%"></i></div><span class="xs b">${pct}%</span></div></div><a class="btn sm mobile-action" href="#/t/class/${c.id}">Открыть</a></div>`; }).join('') : emptyBox('cap', 'Пока нет групп', 'Создайте группу, назначьте куратора и добавьте студентов по email.', `<button class="btn primary mt" data-act="class-new">${I('plus', 's16')} Новая группа</button>`)}</div>
-      <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pendN ? `<span class="badge bad">${pendN}</span>` : ''}</div>${pendN ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(p.ex.title || T[p.ex.type].label)} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Здесь появятся ответы с ошибками и задания, которые нужно проверить вручную.</p>`}</div>
+      <div class="card"><div class="card-head"><h3>Новые ответы</h3>${pendN ? `<span class="badge bad">${pendN}</span>` : ''}</div>${pendN ? pend.slice(0, 4).map(p => { const st = userById(p.sid); return `<a class="row" style="padding:10px 0;border-bottom:1px solid var(--line)" href="#/t/view/${p.c.id}/${p.l.id}?as=${p.sid}&s=${p.si}">${avatar(st, 'sm')}<div class="grow"><div class="small b">${esc(st.name)}</div><div class="xs muted">${esc(exName(p.ex))} · ${ago(p.a.at)}</div></div>${I('right', 's16')}</a>`; }).join('') + `<a class="btn sm block mt" href="#/t/home?tab=answers">Все ответы</a>` : `<p class="small muted">Новых ответов нет. Здесь появятся ответы с ошибками и задания, которые нужно проверить вручную.</p>`}</div>
     </div>`;
   } else if (tab === 'answers' && q.st) {
     body = studentAnswersPage(u, q);
@@ -230,10 +239,10 @@ function lessonPeopleModal(cid, lid) {
     const access = state === 'open' ? `<span class="badge">${I('eye')} Открыт${allowed && mode !== 'open' ? ' вручную' : ''}</span>` : state === 'locked' ? `<span class="badge">${I('lock')} Ждёт предыдущий урок</span>` : `<span class="badge">${I('lock')} Закрыт</span>`;
     const test = !fx ? '' : !f.used ? '<span class="badge">Тест не начат</span>'
       : `${f.passed ? `<span class="badge ok">${I('check')} Сдан: ${f.best} из ${f.total}</span>` : `<span class="badge warn">${I('alert')} Не сдан: ${f.best} из ${f.total}</span>`}<span class="xs muted">Попыток: ${f.used}</span><span class="xs muted">${ago(f.at)}</span>`;
-    return `<div class="list-row mobile-summary">${avatar(st, 'sm')}<div class="grow"><div class="b" translate="no">${esc(st?.name || 'Студент')}</div><div class="row wrap gap-s mt-s">${test}${access}</div></div>
+    return `<div class="list-row mobile-summary">${avatar(st, 'sm')}<div class="grow"><div class="b" translate="no">${esc(st?.name || 'Студент')}</div><div class="row wrap gap-s mt-s">${scoreBadge(c, cl, sid)}${test}${access}</div></div>
       ${f?.used ? `<a class="btn sm" href="#/t/view/${cid}/${lid}?as=${sid}&s=${l.sections.findIndex(s => s.ex.includes(fx))}" data-act="modal-close">Ответы</a>` : ''}${edit && mode !== 'open' ? `<button class="btn sm ${allowed ? '' : 'primary'}" data-act="cl-allow" data-c="${cid}" data-l="${lid}" data-s="${sid}">${allowed ? 'Закрыть для студента' : 'Открыть студенту'}</button>` : ''}</div>`;
   }).join('');
-  openModal(`<h2 translate="no">${esc(l.title)}</h2><p class="small muted">${fx ? `Итоговый тест: сдали ${people.filter(x => x.f.passed).length} из ${people.length}. Проходной балл ${finalPass(fx)} из ${finalCount(fx)}, засчитывается лучшая попытка.` : 'В уроке нет итогового теста: следующий урок «по прогрессу» откроется, когда студент завершит этот.'}</p>
+  openModal(`<h2 translate="no">${esc(l.title)}</h2><p class="small muted">${fx ? `Итоговый тест: сдали ${people.filter(x => x.f.passed).length} из ${people.length}. Проходной балл ${finalPass(fx)} из ${finalCount(fx)}, засчитывается лучшая попытка.` : classNeed(c) ? `Следующий урок «по прогрессу» откроется, когда студент наберёт ${classNeed(c)}% в этом уроке.` : 'В уроке нет итогового теста: следующий урок «по прогрессу» откроется, когда студент завершит этот.'}</p>
     <div class="mt" style="max-height:56vh;overflow:auto">${rows || emptyBox('users', 'В группе пока нет студентов', '')}</div>
     <div class="modal-actions"><button class="btn" data-act="modal-close">Готово</button></div>`, 'lg');
 }
@@ -379,7 +388,7 @@ function viewExEditor(parts) {
   return `<div class="ed-top"><a class="btn icon ghost" href="${back}" aria-label="Закрыть без сохранения">${I('x')}</a><div class="grow"><div class="b">${ED.isNew ? 'Новое упражнение' : 'Редактирование'}</div><div class="xs muted">${esc(l.title)}</div></div><label class="sr" for="ed-type">Тип упражнения</label><select class="input" id="ed-type" style="max-width:280px;height:38px">${Object.keys(T).map(k => `<option value="${k}" ${k === ex.type ? 'selected' : ''}>${esc(T[k].label)}</option>`).join('')}</select><button class="btn icon" data-act="ed-settings" aria-label="Настройки упражнения" title="Настройки">${I('gear')}</button><button class="btn primary" data-act="ed-save">${I('check', 's16')} Сохранить</button></div>
   <div class="ed-body"><div class="row mb"><div class="ibox lg">${I(t.icon, 's24')}</div><div><h2>${esc(t.label)}</h2><p class="small muted">${t.auto ? 'Проверяется автоматически' : t.review ? 'Ответ проверяете вы — в уроке, с комментарием' : t.game ? 'Игра на словах урока' : 'Учебный материал без проверки'}</p></div></div>
   <form id="ex-form" class="card" novalidate>
-    ${t.noHead && ex.type !== 'note' ? '' : `<div class="field"><label class="label" for="ed-title">Заголовок</label><input class="input" id="ed-title" name="_title" value="${esc(ex.title)}" placeholder="Например, Write am, is or are"></div>`}
+    ${t.noHead && ex.type !== 'note' ? '' : `<div class="field"><span class="label">Заголовок</span>${richLine('name="_title"', ex.title, 'Заголовок', 'Например, Write am, is or are')}<div class="hint">Нажмите на строку, и рядом появятся кнопки: жирный, курсив, цвет.</div></div>`}
     ${t.editor(ex)}
     ${FINAL_TYPES.includes(ex.type) ? finalEditor(ex) : ''}
     <details ${ex.note ? 'open' : ''} class="mt"><summary class="btn sm ghost" style="width:auto;display:inline-flex">${I('pin', 's16')} Заметка для учителя</summary><textarea class="input mt-s" name="_note" rows="2" placeholder="Видите только вы: как провести упражнение, на что обратить внимание">${esc(ex.note)}</textarea></details>
@@ -488,7 +497,7 @@ function edSave() {
   if (PIC_TYPES.includes(ex.type) && ex.data.items.length < (ex.type === 'pic_input' ? 1 : 2)) { toast(ex.type === 'pic_input' ? 'Добавьте картинку' : 'Добавьте хотя бы две картинки', 'err'); return; }
   if (PIC_TYPES.includes(ex.type) && ex.data.items.some(x => !String(x.w || '').split('/')[0].trim())) { toast('Напишите слово к каждой картинке', 'err'); return; }
   if (['test', 'test_timed', 'video_quiz'].includes(ex.type) && ex.data.qs.some(q => !q.opts.some(o => o.c))) { toast('В каждом вопросе отметьте правильный ответ', 'err'); return; }
-  if (['test', 'test_timed', 'video_quiz'].includes(ex.type) && ex.data.qs.some(q => !String(q.q || '').trim() || q.opts.some(o => !String(o.t || '').trim()))) { toast('Заполните текст каждого вопроса и всех вариантов', 'err'); return; }
+  if (['test', 'test_timed', 'video_quiz'].includes(ex.type) && ex.data.qs.some(q => !richPlain(q.q).trim() || q.opts.some(o => !richPlain(o.t).trim()))) { toast('Заполните текст каждого вопроса и всех вариантов', 'err'); return; }
   const need = { image: [ex.data.url, 'Добавьте картинку: ссылку или файл'], video: [ex.data.url, 'Добавьте ссылку на видео или загрузите файл'],
     audio: [ex.data.src, 'Загрузите аудиофайл или вставьте ссылку'], pdf: [ex.data.url, 'Загрузите PDF или вставьте ссылку'],
     video_quiz: [ex.data.url, 'Добавьте ссылку на видео'], diagram: [ex.data.img, 'Добавьте картинку'],
@@ -559,7 +568,7 @@ function viewTClassLesson(cid, lid, q) {
   const picker = `<div class="toc"><div class="toc-head">${I('users', 's16')} Чьи ответы смотреть</div><a class="toc-item ${!sid ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}"><span class="n">${I('eye', 's16')}</span><span class="grow">Урок с ответами</span></a>${c.students.map(x => { const u = userById(x); const s = lessonStats(l, x, cid); const pend = pendingAnswers().filter(p => p.sid === x && p.l.id === lid && p.c.id === cid).length; return `<a class="toc-item ${sid === x ? 'on' : ''}" href="#/t/view/${cid}/${lid}?s=${q.s ?? 0}&as=${x}">${avatar(u, 'sm')}<span class="grow">${esc(u.name)}<span class="xs muted" style="display:block;font-weight:500">${s.pct}% выполнено</span></span>${pend ? `<span class="badge warn" title="Ждут комментария">${pend}</span>` : ''}</a>`; }).join('') || '<p class="small muted" style="padding:6px 10px">В группе нет студентов</p>'}</div>`;
   const stats = st ? lessonStats(l, sid, cid) : null;
   const top = `${crumbs([...groupCrumbs(c), [c.title, '#/t/class/' + cid], [l.title]])}<div class="page-head"><div><h1>${esc(l.title)}</h1><p>${st ? `Ответы студента · ${stats.done} из ${stats.total} заданий выполнено${stats.finished ? ' · урок завершён' : ''}` : 'Урок глазами студента, правильные ответы подсвечены'}</p></div><div class="actions">${canEdit() ? `<a class="btn sm" href="#/t/lesson/${lid}">${I('edit', 's16')} Редактировать урок</a>` : ''}</div></div>
-    ${st ? `<div class="panel row mb" style="background:var(--indigo-soft);border-color:transparent">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)}</div><div class="small muted">Под каждым выполненным заданием можно поставить оценку и написать отзыв — студент увидит их в уроке.</div></div><div style="width:160px"><div class="bar"><i style="width:${stats.pct}%"></i></div><div class="xs muted mt-s">${stats.pct}% урока</div></div></div>` : ''}`;
+    ${st ? `<div class="panel row mb" style="background:var(--indigo-soft);border-color:transparent">${avatar(st)}<div class="grow"><div class="b">${esc(st.name)}</div><div class="small muted">Под каждым выполненным заданием можно поставить оценку и написать отзыв — студент увидит их в уроке.</div></div><div style="width:160px"><div class="bar"><i style="width:${stats.pct}%"></i></div><div class="xs muted mt-s">${stats.pct}% урока</div></div>${c.lessons.find(x => x.id === lid) ? scoreBadge(c, c.lessons.find(x => x.id === lid), sid) : ''}</div>` : ''}`;
   const ctx = st ? { who: sid, cid, mode: 'view', teacher: true, canComment: true } : { who: 'pv', cid: 'tv' + cid, mode: 'preview', teacher: true, showAns: true };
   return top + lessonView({ lesson: l, sec: q.s ?? 0, ctx, base: `#/t/view/${cid}/${lid}` + (sid ? '?as=' + sid : ''), asideTop: picker });
 }

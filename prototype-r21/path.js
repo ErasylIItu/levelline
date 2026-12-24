@@ -73,6 +73,8 @@ const PAW = '<svg viewBox="0 0 22 22" aria-hidden="true"><ellipse cx="11" cy="14
 const pathHref = (c, x, u) => `#/s/lesson/${c.id}/${x.cl.id}${x.status === 'now' && x.stats?.done ? `?s=${nextLessonSection(x.l, u.id, c.id)}` : ''}`;
 function pathWhyClosed(c, x, u) {
   const gate = x.status === 'locked' ? gateLesson(c, x.cl, u.id) : null;
+  const need = classNeed(c), s = gate && scoreOf(c, gate, u.id);
+  if (gate && need && s?.[1] && s[0] * 100 < need * s[1] && !lessonPassedBy(c, gate, u.id)) return `Нужно ${need}% в уроке «${lessonTitle(gate)}», сейчас ${scorePct(s)}%`;
   return gate ? `Откроется после урока «${lessonTitle(gate)}»` : x.status === 'locked' ? 'Откроется позже' : 'Учитель откроет позже';
 }
 
@@ -116,7 +118,7 @@ function pathCard(c, x, u, style) {
   const bySec = secs.length && !isCold(c.id, x.cl.id), ready = bySec ? secs.map(sec => sectionDone(sec, u.id, c.id)) : [];
   const strips = bySec ? `<div class="path-secs" aria-hidden="true">${ready.map(ok => `<i class="${ok ? 'on' : ''}"></i>`).join('')}</div>`
     : x.stats?.total ? `<div class="bar"><i style="width:${x.stats.pct}%"></i></div>` : '';
-  const text = x.f?.used && !x.f.passed ? `Итоговый тест не сдан: ${x.f.best} из ${x.f.total}, нужно ${x.f.pass}` : bySec ? `Готово разделов: ${ready.filter(Boolean).length} из ${secs.length}`
+  const text = x.f?.used && !x.f.passed ? `Итоговый тест не сдан: ${x.f.best} из ${x.f.total}, нужно ${x.f.pass}` : classNeed(c) && x.cl.score?.[0] ? `Результат ${scorePct(x.cl.score)}%, нужно ${classNeed(c)}%` : bySec ? `Готово разделов: ${ready.filter(Boolean).length} из ${secs.length}`
     : x.stats?.total ? `Готово заданий: ${x.stats.done} из ${x.stats.total}` : 'Можно начинать';
   return `<div class="path-card" ${style}><b class="path-card-name">${esc(lessonTitle(x.cl))}</b>${strips}<span class="small muted">${text}</span><a class="btn primary" href="${pathHref(c, x, u)}">${x.stats?.done ? 'Продолжить' : 'Начать'}</a></div>`;
 }

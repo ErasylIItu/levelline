@@ -163,7 +163,7 @@ function aiSent(k, text) {
   if (!A) { aiTold(ctx, ex, lessonLoc(ex.id)?.lid); toast('Ответ отправлен куратору', 'ok'); }
 }
 // The bell of the curator and the admins rings only for the first answer of a task.
-function aiTold(ctx, ex, lid) { if (lid) notify('staff', `${me().name} ответил(а) на «${ex.title || T[ex.type].label}»`, `#/t/view/${ctx.cid}/${lid}`); }
+function aiTold(ctx, ex, lid) { if (lid) notify('staff', `${me().name} ответил(а) на «${exName(ex)}»`, `#/t/view/${ctx.cid}/${lid}`); }
 // The text has changed: the old message about it is out of date.
 function aiTyped(k) { if (AI.error[k] && !AI.run[k]) { delete AI.error[k]; document.querySelector(`.ex[data-k="${CSS.escape(k)}"] .ai-err`)?.remove(); } }
 /* Silence costs a request and an attempt of patience, so it is found here: at least 0.7 s of the recording must have sound.

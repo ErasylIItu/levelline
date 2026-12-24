@@ -71,10 +71,10 @@ function cloudExercise(original) {
     const letters = ex.type === 'unscramble';
     data.items = data.items.map(item => {
       const raw = letters ? item.w : item;
-      const pieces = raw.split(letters ? '' : /\s+/);
+      const pieces = letters ? richLetters(raw) : richWords(raw);
       const pool = mixed(pieces);
-      equal('b', [norm(raw)], 'sequence');
-      rules.at(-1).pool = pool;
+      equal('b', [norm(richPlain(raw))], 'sequence');
+      rules.at(-1).pool = pool.map(richPlain);
       rules.at(-1).separator = letters ? '' : ' ';
       return letters ? { ...item, w: pool.join('') } : pool.join(' ');
     });
@@ -142,7 +142,7 @@ function cloudPatch(snapshot, ids) {
 }
 
 function cloudBlank() {
-  return { users: [], classes: [], materials: [], lessons: {}, answers: {}, comments: {}, events: [], course: [], notices: [], requests: [], admins: [], curators: [],
+  return { users: [], classes: [], materials: [], lessons: {}, scores: {}, answers: {}, comments: {}, events: [], course: [], notices: [], requests: [], admins: [], curators: [],
     lessonCompletions: {}, ...Object.fromEntries(PERSONAL_KEYS.map(key => [key, {}])) };
 }
 
@@ -197,6 +197,7 @@ function cloudError(error) {
   if (/row-level security/i.test(text)) return 'Файл не принят: достигнут лимит загрузок или нет доступа к группе. Напишите куратору.';
   if (/Too many words/i.test(text)) return 'Словарь заполнен. Удалите лишние слова.';
   if (/Lesson already completed/i.test(text)) return 'Урок уже завершён.';
+  if (/percent is too low/i.test(text)) return 'Пока не набран нужный процент. Исправьте ошибки или сделайте пропущенные задания.';
   if (/No attempts left/i.test(text)) return 'Попытки закончились — обратитесь к преподавателю.';
   if (/Final test already passed/i.test(text)) return 'Итоговый тест уже сдан.';
   if (/Use the final test submission/i.test(text)) return 'Обновите страницу: этот тест стал итоговым.';
@@ -270,7 +271,7 @@ async function openCloud() {
   const value = ({ data, error }) => { if (error) throw error; return data; };
   // The server does not report this session's own changes back to it (the page already shows them).
   // Other tabs in this browser share the session, so tell them directly after every change.
-  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_voice_admin', 'prototype_word_cards', 'prototype_word_admin', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_answers_part', 'prototype_class_rating', 'prototype_test_solution',
+  const READS = new Set(['prototype_version', 'prototype_state', 'prototype_state_lean', 'prototype_answers_light', 'prototype_answers_part', 'prototype_answers_ready', 'prototype_student_words', 'prototype_terms', 'prototype_access_status', 'prototype_access_admin', 'prototype_invite_info', 'prototype_attempts', 'prototype_voice_admin', 'prototype_word_cards', 'prototype_word_admin', 'prototype_devices', 'prototype_lesson_answers', 'prototype_answers_light', 'prototype_answers_part', 'prototype_class_rating', 'prototype_test_solution',
     'prototype_ai_look', 'prototype_ai_checks', 'prototype_ai_allowed']);
   // Sending these twice gives the same result as sending them once. The checks of single gaps and words are not here:
   // a repeated wrong answer would cost the student one more try.
@@ -289,14 +290,14 @@ async function openCloud() {
   const openLite = a => { if (typeof a.i === 'string') { a.items = [...a.i].map(x => x === '1'); delete a.i; } a.lite = true; return a; };
   async function readLight(state) {
     light = !!state.light; delete state.light;
-    if (!light) { LA = null; return; }
+    if (!light) { LA = null; const flat = {}; eachIn(state.scores, (k, v) => { flat[k] = v; }); state.scores = flat; return; }
     if (LA?.rest) await LA.rest;   // the first loading by groups is still going on
-    if (LA?.left.length || LA?.actor !== state.actor || LA.desk !== state.desk || Date.now() - LA.fullAt > fullEvery || !await freshLight(state)) await wholeLight(state);
-    Object.assign(state, { answers: LA.answers, comments: LA.comments, lessonCompletions: LA.done, coldLessons: [...LA.cold], lessonSummary: LA.summary });
+    if (LA?.left.length || LA?.actor !== state.actor || LA.desk !== state.desk || Date.now() - LA.fullAt > lightFullEvery || !await freshLight(state)) await wholeLight(state);
+    Object.assign(state, { answers: LA.answers, comments: LA.comments, lessonCompletions: LA.done, scores: LA.scores, coldLessons: [...LA.cold], lessonSummary: LA.summary });
   }
   async function wholeLight(state) {
-    const next = { actor: state.actor, desk: state.desk, answers: {}, comments: {}, done: {}, cold: [], summary: {}, at: Infinity, count: 0, doneCount: 0, fullAt: Date.now(), rev: ++lightCount,
-      left: [], size: new Map(state.classes.map(c => [c.id, c.students.length])) };
+    const next = { actor: state.actor, desk: state.desk, answers: {}, comments: {}, done: {}, scores: {}, cold: [], summary: {}, at: Infinity, count: 0, doneCount: 0, fullAt: Date.now(), rev: ++lightCount,
+      left: [], lessons: state.lessons, size: new Map(state.classes.map(c => [c.id, c.students.length])) };
     if (partsOk && [...next.size.values()].reduce((a, b) => a + b, 0) > PARTS_FROM) {
       const first = !LA || LA.left.length > 0 || LA.actor !== next.actor || LA.desk !== next.desk;
       const [, , page, cid] = location.hash.split('?')[0].split('/');   // #/t/class/<group>, #/t/view/<group>/<lesson>
@@ -322,8 +323,10 @@ async function openCloud() {
      wait (partsLoading in main.js), so nobody sees a number counted from a part of the answers. */
   const PARTS_FROM = 150, PART_SIZE = 120;   // students
   let partsOk = true, partNews = null;
+  function eachIn(tree, fn) { for (const cid in tree) for (const sid in tree[cid]) for (const id in tree[cid][sid]) fn(`${sid}|${cid}|${id}`, tree[cid][sid][id]); }
   function addPart(la, d) {
-    const each = (tree, fn) => { for (const cid in tree) for (const sid in tree[cid]) for (const id in tree[cid][sid]) fn(`${sid}|${cid}|${id}`, tree[cid][sid][id]); };
+    const each = eachIn;
+    each(d.scores, (k, v) => { la.scores[k] = v; });   // points of the lessons (20261225000100_lesson_percent.sql)
     each(d.lite, (k, a) => { la.answers[k] = openLite(a); });
     each(d.done, (k, at) => { la.done[k] = { at }; });
     Object.assign(la.comments, d.comments); Object.assign(la.summary, d.lessonSummary); la.cold.push(...d.coldLessons);
@@ -340,10 +343,33 @@ async function openCloud() {
       if (ids.length && (la.want === ids[0] || size + la.size.get(id) > PART_SIZE)) break;   // the group somebody waits for goes alone
       ids.push(id); size += la.size.get(id);
     }
-    const d = await rpc('prototype_answers_part', { p_groups: ids });
-    addPart(la, d);
+    if (!await readyPart(la, ids)) addPart(la, await rpc('prototype_answers_part', { p_groups: ids }));
     if (ids.includes(la.want)) la.want = null;
     la.left = la.left.filter(id => !ids.includes(id));
+  }
+  /* The database keeps the result of every group ready and adds what has changed since (20261225000300_answers_ready.sql). Both are put
+     together here, group by group; when they do not fit (something was deleted, an old lesson is in use again), that group is counted anew. */
+  let readyOk = true;
+  async function readyPart(la, ids) {
+    if (!readyOk) return false;
+    let parts;
+    try { parts = await rpc('prototype_answers_ready', { p_groups: ids }); }
+    catch (error) {
+      if (error?.code !== 'PGRST202' && error?.status !== 404) throw error;
+      readyOk = false;   // an older database
+      return false;
+    }
+    const whole = part => { const one = { answers: {}, comments: {}, done: {}, scores: {}, cold: [], summary: {}, at: Infinity, count: 0, doneCount: 0 }; addPart(one, part.ready); return one; };
+    for (const part of parts) {
+      let one = whole(part);
+      if (part.news) {
+        if (takeNews(one, part.news, la.lessons, true).fits) one.at = part.news.at;
+        else { const [again] = await rpc('prototype_answers_ready', { p_groups: [part.id], p_fresh: true }); if (!again) continue; one = whole(again); }
+      }
+      for (const key of ['answers', 'comments', 'done', 'scores', 'summary']) Object.assign(la[key], one[key]);
+      la.cold.push(...one.cold); la.count += one.count; la.doneCount += one.doneCount; la.at = Math.min(la.at, one.at);
+    }
+    return true;
   }
   async function loadRest(la) {
     try {
@@ -363,20 +389,26 @@ async function openCloud() {
   }
   // Only what has changed. false = something was deleted, or an old lesson is in use again: everything has to be read once more.
   async function freshLight(state) {
-    const d = await rpc('prototype_answers_light', { p_since: LA.at });
-    const cold = new Set(LA.cold), coldEx = new Set(LA.cold.flatMap(key => { const [cid, lid] = key.split('|'); return (state.lessons[lid]?.sections || []).flatMap(s => s.ex.map(e => `${cid}|${e.id}`)); }));
+    const d = await rpc('prototype_answers_light', { p_since: LA.at }), { fits, news } = takeNews(LA, d, state.lessons);
+    if (news) LA.rev = ++lightCount;   // the page is drawn again only when something is new
+    if (fits) LA.at = d.at;
+    return fits;
+  }
+  // Puts the changes into la. fits: false = the numbers do not agree any more, see above.
+  function takeNews(la, d, lessons, exact = false) {
+    const cold = new Set(la.cold), coldEx = new Set(la.cold.flatMap(key => { const [cid, lid] = key.split('|'); return (lessons[lid]?.sections || []).flatMap(s => s.ex.map(e => `${cid}|${e.id}`)); }));
     let news = false;
     const after = k => k.slice(k.indexOf('|') + 1);
-    if (Object.keys(d.lite).some(k => coldEx.has(after(k))) || Object.keys(d.done).some(k => cold.has(after(k)) && !LA.done[k])) return false;
+    if (Object.keys(d.lite).some(k => coldEx.has(after(k))) || Object.keys(d.done).some(k => cold.has(after(k)) && !la.done[k])) return { fits: false, news };
     for (const [k, a] of Object.entries(d.lite)) {
-      if (!LA.answers[k]) LA.count++;
+      if (!la.answers[k]) la.count++;
       openLite(a);
-      if (!sameAnswer(LA.answers[k], a)) { LA.answers[k] = a; news = true; }   // the full answer loaded earlier stays when nothing changed
-      if (JSON.stringify(LA.comments[k]) !== JSON.stringify(d.comments[k])) { news = true; if (d.comments[k]) LA.comments[k] = d.comments[k]; else delete LA.comments[k]; }
+      if (exact || !sameAnswer(la.answers[k], a)) { la.answers[k] = a; news = true; }   // the full answer loaded earlier stays when nothing changed
+      if (JSON.stringify(la.comments[k]) !== JSON.stringify(d.comments[k])) { news = true; if (d.comments[k]) la.comments[k] = d.comments[k]; else delete la.comments[k]; }
     }
-    for (const [k, at] of Object.entries(d.done)) if (!LA.done[k]) { LA.doneCount++; LA.done[k] = { at }; news = true; }
-    LA.at = d.at; if (news) LA.rev = ++lightCount;   // the page is drawn again only when something is new
-    return LA.count === d.count && LA.doneCount === d.doneCount;
+    for (const [k, at] of Object.entries(d.done)) if (!la.done[k]) { la.doneCount++; la.done[k] = { at }; news = true; }
+    eachIn(d.scores, (k, v) => { if (String(la.scores[k]) !== String(v)) { la.scores[k] = v; news = true; } });
+    return { fits: la.count === d.count && la.doneCount === d.doneCount, news };
   }
   const lessonKeys = (state, cid, lid) => {
     const people = state.classes.find(c => c.id === cid)?.students || [];
@@ -513,6 +545,8 @@ async function openCloud() {
     savedPersonal = JSON.stringify(personal(next, actor));
     rememberWords(next.words?.[actor] || []);
     delete next.personal;
+    // An exercise the student does once more has an empty answer on the server: here it is simply not answered yet.
+    if (own?.role === 'student') for (const [k, a] of Object.entries(next.answers)) if (a?.again) delete next.answers[k];
     for (const [key, data] of coldLoaded) {
       if ((next.coldLessons || []).includes(key)) mergeCold(next, key, data); else if (light) fillFull(next, data); else coldLoaded.delete(key);
     }
@@ -534,6 +568,8 @@ async function openCloud() {
      When the server does not answer the question, the heavy download is not even tried. */
   let seenMark = null, lastFull = 0;
   const fullEvery = (12 + Math.random() * 6) * 60000;
+  // The outcome of all answers weighs up to 7 MB (1000 students). The changes come every time and the numbers are compared, so everything is read once an hour.
+  const lightFullEvery = fullEvery * 4;
   if (tabs) tabs.onmessage = () => { seenMark = null; };
   async function changed() {
     if (!actor) return true;
@@ -879,6 +915,9 @@ async function openCloud() {
       await refresh();
       return added;
     },
+    // The percent of the lesson and doing an exercise once more (20261225000100_lesson_percent.sql).
+    lessonScore: (cid, lid) => rpc('prototype_lesson_score', { p_class: cid, p_lesson: lid }),
+    redo: (cid, lid, ex) => rpc('prototype_redo', { p_class: cid, p_lesson: lid, p_exercise: ex }),
     async testSolution(cid, lid, ex) { return rpc('prototype_test_solution', { p_class: cid, p_lesson: lid, p_exercise: ex }); },
     async retryTry(cid, lid, ex, answer) { return rpc('prototype_retry_try', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },
     async submit(cid, lid, ex, answer) { return rpc('prototype_submit', { p_class: cid, p_lesson: lid, p_exercise: ex, p_value: answer }); },

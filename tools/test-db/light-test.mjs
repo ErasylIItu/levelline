@@ -8,7 +8,7 @@ const lite = a => { const { v, gaps, attempts, shown, ...rest } = a; return rest
 const unpack = d => { const out = {}; for (const [c, p] of Object.entries(d.lite)) for (const [sid, l] of Object.entries(p)) for (const [e, a] of Object.entries(l)) out[`${sid}|${c}|${e}`] = open(a); return out; };
 const open = a => { const x = { ...a }; if (typeof x.i === 'string') { x.items = [...x.i].map(i => i === '1'); delete x.i; } return x; };
 const doneOf = d => { const out = {}; for (const [c, p] of Object.entries(d.done)) for (const [sid, l] of Object.entries(p)) for (const [id, at] of Object.entries(l)) out[`${sid}|${c}|${id}`] = { at }; return out; };
-const PARTS = ['answers', 'comments', 'lessonCompletions', 'coldLessons', 'lessonSummary'];
+const PARTS = ['answers', 'comments', 'lessonCompletions', 'coldLessons', 'lessonSummary', 'scores'];
 const drop = (s, ...keys) => Object.fromEntries(Object.entries(s).filter(([k]) => !keys.includes(k)));
 const sorted = s => ({ ...s, users: [...s.users].sort((x, y) => x.id < y.id ? -1 : 1) });
 async function same(name, n) {
@@ -16,6 +16,7 @@ async function same(name, n) {
   const d = await call(who(n), 'prototype_answers_light', {});
   assert.ok(small.light && !('light' in full)); assert.deepEqual([small.answers, small.comments, small.lessonCompletions, small.coldLessons, small.lessonSummary], [{}, {}, {}, [], {}]);
   assert.deepEqual(unpack(d), Object.fromEntries(Object.entries(full.answers).map(([k, a]) => [k, lite(a)])));
+  assert.deepEqual(d.scores, full.scores);
   assert.deepEqual(d.comments, full.comments); assert.deepEqual(doneOf(d), full.lessonCompletions);
   assert.deepEqual([...d.coldLessons].sort(), [...full.coldLessons].sort()); assert.deepEqual(d.lessonSummary, full.lessonSummary);
   assert.deepEqual(sorted(drop(small, 'light', ...PARTS)), sorted(drop(full, ...PARTS)));

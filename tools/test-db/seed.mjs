@@ -74,7 +74,8 @@ export async function seed({ db, call }) {
   }
   // The final test of lesson 2: one student failed twice, one passed.
   for (const [n, picks] of [[22, [0, 1, 1, 0, 1]], [22, [0, 0, 1, 0, 1]], [23, [0, 0, 0, 0, 1]]]) await call(person(n), 'prototype_final_submit', { p_class: 'grpA', p_lesson: 'les2', p_exercise: 'ex2_10', p_value: { s: picks.map(x => [x]) } });
-  await call(person(21), 'prototype_finish', { p_class: 'grpA', p_lesson: 'les1', p_allow_incomplete: true });
+  // Finished before there was a percent (20261225000100_lesson_percent.sql): today the server would refuse it.
+  await db.query(`insert into pilot_private.prototype_completions (teacher_id, class_id, lesson_id, student_id) values ($1, 'grpA', 'les1', $2)`, [id(1), id(21)]);
   await call(person(1), 'prototype_comment', { p_class: 'grpA', p_exercise: 'ex1_8', p_student: id(21), p_text: 'Хорошо! Добавьте время в каждое предложение.' });
   return PEOPLE.map(([, email, name, , role]) => ({ email, name, role }));
 }

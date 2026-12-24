@@ -28,6 +28,13 @@ for (const c of state.classes) { if (size + c.students.length > SIZE) { batches.
 console.log(`${state.classes.length} groups, ${state.classes.reduce((n, c) => n + c.students.length, 0)} students, ${batches.length} parts`);
 
 async function whole(u) { const r = await rpc(u, 'prototype_answers_light', {}); return { total: r.ms, slowest: r.ms, bad: r.ok ? 0 : 1, texts: [r.text] }; }
+// 20261225000300_answers_ready.sql: what the site does since then
+async function ready(u) {
+  const out = { total: 0, slowest: 0, bad: 0, texts: [], size: 0 };
+  const one = await rpc(u, 'prototype_answers_ready', { p_groups: [state.classes[0].id] }); out.first = one.ms; if (!one.ok) out.bad++;
+  for (const ids of batches) { const r = await rpc(u, 'prototype_answers_ready', { p_groups: ids }); out.total += r.ms; out.size += r.size; out.slowest = Math.max(out.slowest, r.ms); if (!r.ok) out.bad++; }
+  return out;
+}
 async function parts(u) {
   const out = { total: 0, slowest: 0, bad: 0, texts: [] };
   const one = await rpc(u, 'prototype_answers_part', { p_groups: [state.classes[0].id] });   // a group page waits only for this
@@ -53,6 +60,10 @@ function print5(texts) {
   return `${count} answers, ${done} finished lessons, ${createHash('md5').update(sorted(all) + cold.sort().join()).digest('hex')}`;
 }
 const only = arg('only', 'both');
+if (only === 'ready') {   // the first line: nothing is kept yet (empty the table before), then everything is ready
+  print(`${ADMINS} admins, first time `, await Promise.all(people.map(ready))); print('one admin, ready       ', [await ready(people[0])]);
+  print(`${ADMINS} admins, ready      `, await Promise.all(people.map(ready))); process.exit(0);
+}
 let a, b;
 if (only !== 'parts') { a = await whole(people[0]); print('one admin, one request ', [a]); }
 if (only !== 'whole') { b = await parts(people[0]); print('one admin, by groups   ', [b]); }

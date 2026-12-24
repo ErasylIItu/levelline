@@ -81,7 +81,7 @@ function studentProgress(sid) {
   for (const c of S.classes.filter(x => x.students.includes(sid))) {
     const list = c.lessons.filter(cl => lessonOf(cl.id) && !closedFor(cl, sid));
     if (+c.perWeek > 0 && !info.none) due += Math.min(list.length, Math.floor(activeDays(info) * +c.perWeek / 7));
-    for (const cl of list) { const st = lessonStatus(c, cl, sid); total++; if (st === 'check' || st === 'done') done++; lessons.push({ c, cl, st }); }
+    for (const cl of list) { const st = lessonStatus(c, cl, sid); total++; if (st === 'check' || st === 'done' || classNeed(c) && lessonPassedBy(c, cl, sid)) done++; lessons.push({ c, cl, st }); }
   }
   for (const [k, a] of answersOf(sid)) {
     last = Math.max(last, +a.at || 0);
@@ -141,7 +141,7 @@ function viewReview(q) {
   const names = { new: 'Ждут проверки', late: 'Просрочены', redo: 'На доработке', done: 'Проверенные' };
   const admin = canEdit();
   const row = x => { const st = userById(x.sid);
-    return `<a class="list-row rc-row" href="${reviewLink(x)}">${avatar(st, 'sm')}<div class="grow"><div class="b">${esc(st?.name || 'Студент')}</div><div class="meta">${esc(x.c.title)} · ${esc(x.l.title)} · ${esc(x.ex.title || T[x.ex.type].label)}${x.a.n > 1 ? ` · попытка ${x.a.n}` : ''}${admin && x.c.curator ? ` · куратор <span translate="no">${esc(curatorName(x.c))}</span>` : ''}</div></div>
+    return `<a class="list-row rc-row" href="${reviewLink(x)}">${avatar(st, 'sm')}<div class="grow"><div class="b">${esc(st?.name || 'Студент')}</div><div class="meta">${esc(x.c.title)} · ${esc(x.l.title)} · ${esc(exName(x.ex))}${x.a.n > 1 ? ` · попытка ${x.a.n}` : ''}${admin && x.c.curator ? ` · куратор <span translate="no">${esc(curatorName(x.c))}</span>` : ''}</div></div>
       ${tab === 'done' ? `${x.cm.mark ? `<span class="badge ok">${x.cm.mark} / 5</span>` : ''}<span class="xs muted nowrap">${ago(x.cm.at)}</span>` : tab === 'redo' ? `<span class="badge bad">Ждём исправления</span><span class="xs muted nowrap">${ago(x.cm?.at || x.a.at)}</span>` : dueBadge(x.h)}${I('right', 's16')}</a>`; };
   return `${pageHead('Проверка заданий', 'Срок проверки — 48 часов без воскресений. Сначала самые срочные.')}
     <div class="row wrap gap-s mb">${Object.keys(names).map(k => `<a class="chip ${tab === k ? 'on' : ''}" href="#/t/review${k === 'new' ? '' : '?tab=' + k}">${names[k]} · ${lists[k].length}</a>`).join('')}</div>
@@ -155,7 +155,7 @@ function cabinetStats() {
   const live = prog.filter(x => x.p.info.status !== 'done'), lag = live.filter(x => x.p.lag), late = wait.filter(x => x.h >= 48);
   const avg = live.length ? Math.round(live.reduce((n, x) => n + x.p.course, 0) / live.length) : 0;
   const stat = (href, ic, cls, k, v) => `<a class="stat" href="${href}"><div class="ibox ${cls}">${I(ic)}</div><div><div class="k">${k}</div><div class="v">${v}</div></div></a>`;
-  const attention = [...late.slice(0, 4).map(x => `<a class="list-row" href="${reviewLink(x)}">${avatar(userById(x.sid), 'sm')}<div class="grow"><div class="small b">${esc(userById(x.sid)?.name)}</div><div class="xs muted">${esc(x.ex.title || T[x.ex.type].label)}</div></div>${dueBadge(x.h)}</a>`),
+  const attention = [...late.slice(0, 4).map(x => `<a class="list-row" href="${reviewLink(x)}">${avatar(userById(x.sid), 'sm')}<div class="grow"><div class="small b">${esc(userById(x.sid)?.name)}</div><div class="xs muted">${esc(exName(x.ex))}</div></div>${dueBadge(x.h)}</a>`),
     ...lag.slice(0, 6).map(x => `<button class="list-row" data-act="st-card" data-id="${x.id}" style="width:100%;text-align:left">${avatar(userById(x.id), 'sm')}<div class="grow"><div class="small b">${esc(userById(x.id)?.name)}</div><div class="xs muted">${esc(x.p.reasons.join(' · '))}</div></div><span class="badge warn">Отстаёт</span></button>`)];
   return `<div class="grid g4 mb">${stat('#/t/students', 'users', 'indigo', 'Студенты', live.length)}${stat('#/t/review', 'listChecks', 'rose', 'На проверке', wait.length)}${stat('#/t/students?f=lag', 'alert', 'accent', 'Отстающие', lag.length)}${stat('#/t/students', 'target', '', 'Средний прогресс', avg + '%')}</div>
     ${attention.length ? `<div class="card mb"><div class="card-head"><h3>Требует внимания</h3><span class="badge bad">${late.length + lag.length}</span></div>${attention.join('')}</div>` : ''}`;
@@ -270,7 +270,7 @@ async function sendVerdict(el, verdict, next = false) {
   const mark = Number(box.querySelector('[data-act="cm-mark"].on')?.dataset.n) || null;
   if (verdict === 'redo' && !text) { toast('Напишите, что исправить'); box.querySelector('[data-cm-input]').focus(); return; }
   const { ex } = REG[k], loc = lessonLoc(ex.id), [sid, cid, eid] = k.split('|');
-  const name = ex.title || T[ex.type].label, link = loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home';
+  const name = exName(ex), link = loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home';
   el.disabled = true;
   try {
     if (LL_CLOUD) S.comments[k] = await Cloud.comment(cid, eid, sid, text, mark, verdict);

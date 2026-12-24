@@ -48,6 +48,7 @@ function courseApply() {
       return mine;
     });
     if (m.stages && Object.keys(m.stages).length) c.stages = { ...m.stages }; else delete c.stages;
+    const need = c.pass ?? m.pass; if (need == null) delete c.need; else c.need = need;   // the database reads only this one
   }
 }
 // The way back above a group: Курсы / the course / the group.
@@ -103,7 +104,7 @@ function viewCourse(id, q = {}) {
   if (tab === 'reviews') return head + courseReviews(id);
   if (tab === 'groups') return head + groupSearch(all) + (list.length ? groupRows(list) : emptyBox('cap', all.length ? 'Ничего не нашлось' : 'Пока нет групп', 'Создайте группу, назначьте куратора и добавьте студентов по email.', add.replace('btn primary', 'btn sm primary mt')));
   const more = `data-act="class-add-lessons" data-c="${id}">${I('plus', 's16')} Добавить уроки</button>`;
-  return `${head}<div class="card"><div class="card-head"><h2>Уроки курса</h2><button class="btn sm" ${more}</div>
+  return `${head}${needCard('course', m)}<div class="card"><div class="card-head"><h2>Уроки курса</h2><button class="btn sm" ${more}</div>
     ${m.lessons.length ? `<div class="sort-list" data-kind="cls" data-id="${id}">${m.lessons.map((x, i) => {
       const l = lessonOf(x.id), fx = finalExOf(l), mark = stageMark(m, x.id), own = all.filter(c => c.lessons.find(y => y.id === x.id)?.own).length;
       return `${mark === null ? '' : `<div class="path-stage" data-key="h:${x.id}"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span><button class="btn icon sm ghost" data-act="cl-stage" data-c="${id}" data-l="${x.id}" aria-label="Изменить раздел" title="Изменить раздел">${I('edit', 's16')}</button></div>`}<div class="lesson-row" data-key="l:${x.id}"><span class="num">${i + 1}</span><div class="grow"><div class="b" translate="no">${esc(l.title)}</div>${fx || own ? `<div class="row wrap gap-s mt-s">${fx ? `<span class="badge">${I('award')} Итоговый тест · от ${finalPass(fx)} из ${finalCount(fx)}</span>` : ''}${own ? `<span class="badge brand">Своя настройка в группах: ${own}</span>` : ''}</div>` : ''}${modeButtons('course-mode', id, x.id, lessonMode(x))}</div>
@@ -111,6 +112,34 @@ function viewCourse(id, q = {}) {
         <button class="btn icon sm ghost" data-act="course-menu" data-c="${id}" data-l="${x.id}" aria-label="Действия с уроком">${I('more')}</button></div>`;
     }).join('')}</div><p class="hint mt">Чтобы изменить порядок, перетащите урок мышкой. На телефоне подержите палец на уроке и потяните.</p>` : emptyBox('book', 'В курсе пока нет уроков', 'Добавьте уроки из материалов.', `<button class="btn primary mt" ${more}`)}
     <p class="hint mt">Доступ здесь действует для всех групп курса. Если одной группе нужно иначе, откройте эту группу и выберите доступ там.</p></div>`;
+}
+/* ---------- the percent that opens the next lesson (20261225000100_lesson_percent.sql) ----------
+   course.pass and group.pass are what the admin chose (0 = without a percent); courseApply() writes the result to group.need. */
+const needText = n => n ? `${n}%` : tr('без процента');
+function needCard(kind, x) {
+  if (!LL_CLOUD) return '';
+  const main = kind === 'course' ? x.pass ?? NEED_DEFAULT : classNeed(x), own = kind === 'group' && x.pass != null;
+  const groups = kind === 'course' ? courseGroups(x.id).filter(c => c.pass != null).length : 0;
+  return `<div class="card ${kind === 'course' ? 'mb' : ''}"><div class="card-head"><h3>Процент для следующего урока</h3><button type="button" class="btn sm" data-act="need-edit" data-k="${kind}" data-c="${x.id}">${I('edit', 's16')} Изменить</button></div>
+    <div class="row wrap gap-s"><b class="need-now">${needText(main)}</b>${own ? '<span class="badge brand">Своя настройка</span>' : kind === 'group' ? '<span class="badge">Как в курсе</span>' : ''}${groups ? `<span class="badge brand">Своя настройка в группах: ${groups}</span>` : ''}</div>
+    <p class="small muted mt-s">${main ? 'Урок «по прогрессу» открывается, когда студент набрал этот процент за весь предыдущий урок. Попыток сколько угодно, засчитывается лучший результат.' : 'Урок «по прогрессу» открывается, когда студент завершил предыдущий. Результат не важен.'}</p>
+    ${own ? `<button type="button" class="btn xs ghost mt-s" data-act="need-follow" data-c="${x.id}">Вернуть как в курсе</button>` : ''}</div>`;
+}
+function needModal(kind, id) {
+  const x = kind === 'course' ? course(id) : cls_(id), now = kind === 'course' ? x.pass ?? NEED_DEFAULT : classNeed(x);
+  openModal(`<h2>Процент для следующего урока</h2><p class="small muted" translate="no">${esc(x.title)}</p><form id="nd"><div class="field mt"><label class="label" for="nd-n">Сколько процентов нужно набрать</label><input class="input" id="nd-n" type="number" min="1" max="100" step="1" style="max-width:120px" value="${now || NEED_DEFAULT}" ${now ? '' : 'disabled'} required autofocus></div>
+    <label class="row gap-s" style="cursor:pointer"><input type="checkbox" class="check" id="nd-off" ${now ? '' : 'checked'}> <span>Без процента: достаточно завершить урок</span></label>
+    ${kind === 'course' && courses().length > 1 ? '<label class="row gap-s mt-s" style="cursor:pointer"><input type="checkbox" class="check" id="nd-all"> <span>Поставить во всех курсах</span></label>' : ''}
+    <p class="hint mt">Вопрос с проверкой даёт 1 балл. Отправленное эссе, запись голоса или фото даёт 5 баллов сразу, без ожидания проверки. Если процент повысить, уже открытые уроки не закроются.</p>
+    <div class="modal-actions"><button type="button" class="btn" data-act="modal-close">Отмена</button><button class="btn primary">Сохранить</button></div></form>`);
+  $('#nd-off').onchange = e => { $('#nd-n').disabled = e.target.checked; };
+  $('#nd').onsubmit = e => {
+    e.preventDefault();
+    const pass = $('#nd-off').checked ? 0 : Math.min(100, Math.max(1, Math.round(+$('#nd-n').value) || NEED_DEFAULT));
+    const list = kind === 'group' ? [cls_(id)] : $('#nd-all')?.checked ? courses() : [course(id)];
+    for (const y of list) if (y) y.pass = pass;
+    save(); closeModal(); render(); toast('Процент сохранён', 'ok');
+  };
 }
 const colorField = color => `<div class="field"><span class="label">Цвет обложки</span><div class="row wrap gap-s">${COLORS.map(x => `<label><input type="radio" name="color" value="${x}" ${x === color ? 'checked' : ''} class="sr"><span class="color-dot" style="background:${x};display:block"></span></label>`).join('')}</div></div>`;
 const anyColor = () => COLORS[Math.floor(Math.random() * COLORS.length)];
@@ -173,7 +202,7 @@ function viewClass(cid, q) {
       return `${mark === null ? '' : `<div class="path-stage"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span></div>`}<div class="lesson-row"><span class="num ${cl.passed ? 'ok' : ''}">${cl.passed ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b" translate="no">${esc(l.title)}</div><div class="row wrap gap-s mt-s">${edit ? '' : modeBadge(mode)}${mode === 'auto' && c.students.length ? `<span class="badge">${I('users')} Открыт ${opened} из ${c.students.length}</span>` : ''}${fx ? `<button class="badge brand badge-btn" data-act="cl-people" data-c="${cid}" data-l="${cl.id}">${I('award')} Итоговый тест: сдали ${won} из ${c.students.length}</button>` : ''}${opened && c.students.length ? `<span class="badge brand">Выполнено ${avg}%</span>` : ''}${reviewBadge(cid, cl.id)}${wait ? `<span class="badge warn">${I('msg')} ${wait} ${plural(wait, 'новый ответ', 'новых ответа', 'новых ответов')}</span>` : ''}${cl.passed ? `<span class="badge ok">${I('check')} Пройден</span>` : ''}</div>${edit ? modeButtons('cl-mode', cid, cl.id, mode) : ''}${edit && cl.own ? `<div class="row wrap gap-s mt-s"><span class="badge brand">Своя настройка</span><button class="btn xs ghost" data-act="cl-follow" data-c="${cid}" data-l="${cl.id}">Вернуть как в курсе</button></div>` : ''}</div>
         <a class="btn sm" href="#/t/view/${cid}/${cl.id}">${I('eye', 's16')} Ответы</a>${edit ? `<button class="btn icon sm ghost" data-act="cl-menu" data-c="${cid}" data-l="${cl.id}" aria-label="Действия с уроком">${I('more')}</button>` : ''}</div>`;
     }).join('') || emptyBox('book', 'Уроков пока нет', edit ? 'Добавьте уроки в курс — они появятся во всех его группах.' : 'Админ добавит уроки, и они появятся здесь.')}
-    ${edit ? '<p class="hint mt">Доступ, который вы выберете здесь, действует только для этой группы. «По прогрессу» — урок откроется студенту, когда он сдаст итоговый тест предыдущего урока (или завершит его, если теста нет).</p>' : ''}</div>`;
+    ${edit ? '<p class="hint mt">Доступ, который вы выберете здесь, действует только для этой группы. «По прогрессу» — урок откроется студенту, когда он пройдёт предыдущий. Нужный процент меняется в настройках группы или курса.</p>' : ''}</div>`;
 }
 function groupStudents(c) {
   const edit = canEdit();
@@ -194,6 +223,7 @@ function groupSettings(c) {
       <div class="field"><label class="label" for="cs-pw">Уроков в неделю</label><input class="input" id="cs-pw" name="perWeek" type="number" min="1" max="14" style="max-width:120px" value="${esc(c.perWeek || '')}"><span class="xs muted">По этому числу и дате начала студента считается график и отставание. Пусто — графика нет.</span></div>
       <div class="list-row mb"><div class="grow"><div class="b">Скрывать правильные ответы</div><div class="meta">Студенты не увидят правильные ответы после отправки задания.</div></div>${sw(c.settings?.hideAnswers, 'cs-hide', `data-c="${c.id}"`, 'Скрывать правильные ответы')}</div>
       <button class="btn primary">Сохранить изменения</button></form></div>
+      ${needCard('group', c)}
       ${aiClassCard(c)}
       <div class="card"><h3 style="color:var(--bad)">Удаление группы</h3><p class="small muted mt-s">Группа, её ответы и комментарии удалятся навсегда. Уроки останутся в курсе.</p><button class="btn danger sm mt" data-act="class-del" data-c="${c.id}">${I('trash', 's16')} Удалить группу</button></div></div>`;
 }
@@ -385,6 +415,8 @@ const ROLEACT = {
       S.course = S.course.filter(x => x.id !== id); save(); location.hash = '#/t/classes'; toast('Курс удалён');
     });
   },
+  'need-edit': el => needModal(el.dataset.k, el.dataset.c),
+  'need-follow': el => { delete cls_(el.dataset.c).pass; save(); render(); toast('Процент как в курсе', 'ok'); },
   'course-mode': el => {
     const x = course(el.dataset.c).lessons.find(y => y.id === el.dataset.l), m = el.dataset.m;
     if (lessonMode(x) === m) return;

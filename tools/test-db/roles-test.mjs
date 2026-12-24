@@ -259,7 +259,7 @@ const r1 = await review(S1, 'grpA', 'les1', 4, '  Понятно, но мног�
 check('a student reviews a finished lesson', r1.stars === 4 && r1.text === 'Понятно, но много заданий');
 const r2 = await review(S1, 'grpA', 'les1', 2, '');
 check('and may change the review, still one', r2.stars === 2 && r2.text === '' && Object.keys(await call(who(S1), 'prototype_review_mine', { p_class: 'grpA' })).length === 1);
-await call(who(S2), 'prototype_finish', { p_class: 'grpA', p_lesson: 'les1', p_allow_incomplete: true }); await review(S2, 'grpA', 'les1', 5, 'Супер');
+await db.query(`insert into pilot_private.prototype_completions (teacher_id, class_id, lesson_id, student_id) values ($1, 'grpA', 'les1', $2)`, [id(ADMIN), id(S2)]); /* the percent is not the subject here */ await review(S2, 'grpA', 'les1', 5, 'Супер');
 check('a student sees only their own review', (await call(who(S2), 'prototype_review_mine', { p_class: 'grpA' })).les1.stars === 5 && (await call(who(S1), 'prototype_review_mine', { p_class: 'grpA' })).les1.stars === 2);
 for (const [name, n] of [['a student', S1], ['a curator without the group', CUR2], ['a waiting admin', NEW]]) await refused(`${name}: cannot read the reviews of a group`, n, 'prototype_reviews', { p_class: 'grpA' });
 for (const [name, n] of [['a student', S1], ['a curator', CUR]]) await refused(`${name}: cannot read the summary of all groups`, n, 'prototype_review_summary', {});

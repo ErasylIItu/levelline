@@ -14,7 +14,8 @@ const norm = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").rep
 const loose = s => { const base = norm(s); return norm(base.replace(/'/g, '').replace(/[,;:"«»“”„]+/g, ' ')) || base; };
 const hashStr = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function shuffle(arr, seed, avoidSame = true) {
-  const a = arr.map((v, i) => ({ v, i, k: hashStr(seed + '|' + i + '|' + JSON.stringify(v)) }));
+  // Colours and bold do not count: painting a word must not change the order for those who have already begun.
+  const a = arr.map((v, i) => ({ v, i, k: hashStr(seed + '|' + i + '|' + richPlain(JSON.stringify(v))) }));
   a.sort((x, y) => x.k - y.k);
   if (avoidSame && a.length > 1 && a.every((x, i) => x.i === i)) a.push(a.shift());
   return a.map(x => x.i);

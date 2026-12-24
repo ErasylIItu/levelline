@@ -9,7 +9,7 @@ const EDITING = {};  // edits for manually reviewed responses
 const REG = {};      // key -> { ex, ctx, num }
 
 const exKey = (ex, ctx) => `${ctx.who}|${ctx.cid || '-'}|${ex.id}`;
-const getA = (k, ctx) => ctx.mode === 'preview' ? PV[k] : S.answers[k];
+const getA = (k, ctx) => ctx.mode === 'preview' ? PV[k] : S.answers[k]?.again ? undefined : S.answers[k];   // again: the student is doing it once more
 function setA(k, ctx, a) {
   if (ctx.mode === 'preview') { PV[k] = a; return; }
   S.answers[k] = a;
@@ -45,13 +45,14 @@ const answered = (ex, k) => { const a = S.answers[k]; if (!a || a.partial) retur
 
 /* ---------- type registry ---------- */
 const T = {};
+const exName = ex => richPlain(ex.title) || T[ex.type].label;   // for lists and messages, without colours
 const NOTE_ICON = { blue: 'info', green: 'circleCheck', yellow: 'zap', red: 'alert', grey: 'pin' };
 const COLOR_NAMES = { blue: 'Синий', green: 'Зелёный', yellow: 'Жёлтый', red: 'Красный', grey: 'Серый' };
 
 T.note = {
   label: 'Заметка', icon: 'note', info: true, noHead: true,
   def: () => ({ color: 'blue', text: 'Текст заметки' }),
-  render: ex => `<div class="callout c-${ex.data.color || 'blue'}"><span class="ci">${I(NOTE_ICON[ex.data.color] || 'info')}</span><div class="grow">${ex.title ? `<h4>${esc(ex.title)}</h4>` : ''}<div class="txt">${richText(ex.data.text, linkText)}</div></div></div>`,
+  render: ex => `<div class="callout c-${ex.data.color || 'blue'}"><span class="ci">${I(NOTE_ICON[ex.data.color] || 'info')}</span><div class="grow">${ex.title ? `<h4>${richText(ex.title)}</h4>` : ''}<div class="txt">${richText(ex.data.text, linkText)}</div></div></div>`,
   editor: ex => `<label class="label">Цвет</label><div class="row wrap gap-s mb">${Object.keys(COLOR_NAMES).map(c => `<button type="button" class="chip ${ex.data.color === c ? 'on' : ''}" data-act="ed-color" data-c="${c}"><span class="callout c-${c}" style="padding:0;width:12px;height:12px;border-radius:50%;border-width:2px"></span>${COLOR_NAMES[c]}</button>`).join('')}</div><input type="hidden" name="color" value="${esc(ex.data.color)}"><span class="label">Текст</span>${richField('text', ex.data.text, tr('Текст'), 7)}`,
   read: f => ({ color: f.color.value, text: f.text.value }),
 };
@@ -59,9 +60,9 @@ T.note = {
 T.words = {
   label: 'Список слов', icon: 'translate', info: true,
   def: () => ({ items: [['hello', 'привет'], ['friend', 'друг']] }),
-  render: (ex, st) => `<div class="words-list">${ex.data.items.map(([t, tr]) => { const have = st.ctx.mode === 'student' && myWords().some(w => norm(w.term) === norm(t)); return `<div class="w">${wordTile(t)}<div class="grow"><div class="b">${esc(t)}</div><div class="small muted">${esc(tr)}</div></div><button class="btn icon sm ghost" data-act="say" data-t="${esc(t)}" aria-label="Прослушать «${esc(t)}»" title="Прослушать">${I('vol')}</button>${st.ctx.mode === 'student' ? `<button class="btn sm ${have ? 'ghost' : ''}" data-act="w-add" data-t="${esc(t)}" data-tr="${esc(tr)}" ${have ? 'disabled' : ''}>${I(have ? 'check' : 'plus', 's16')} ${have ? 'В словаре' : 'В словарь'}</button>` : ''}</div>`; }).join('')}</div>`,
-  editor: ex => `<label class="label">Слова — по одному в строке</label><textarea class="input" name="lines" rows="7" placeholder="cat — кот">${esc(ex.data.items.map(p => p.join(' — ')).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">слово — перевод</span>. Если перевод не указан, подставим его сами для частых слов.</div>`,
-  read: f => ({ items: lines(f.lines.value).map(splitPair).map(([a, b]) => [a, b || autoTranslate(a)]) }),
+  render: (ex, st) => `<div class="words-list">${ex.data.items.map(([rt, rtr]) => { const t = richPlain(rt), tr = richPlain(rtr), have = st.ctx.mode === 'student' && myWords().some(w => norm(w.term) === norm(t)); return `<div class="w">${wordTile(t)}<div class="grow"><div class="b">${richText(rt)}</div><div class="small muted">${richText(rtr)}</div></div><button class="btn icon sm ghost" data-act="say" data-t="${esc(t)}" aria-label="Прослушать «${esc(t)}»" title="Прослушать">${I('vol')}</button>${st.ctx.mode === 'student' ? `<button class="btn sm ${have ? 'ghost' : ''}" data-act="w-add" data-t="${esc(t)}" data-tr="${esc(tr)}" ${have ? 'disabled' : ''}>${I(have ? 'check' : 'plus', 's16')} ${have ? 'В словаре' : 'В словарь'}</button>` : ''}</div>`; }).join('')}</div>`,
+  editor: ex => `<span class="label">Слова — по одному в строке</span>${richField('lines', ex.data.items.map(p => p.join(' — ')).join('\n'), tr('Слова — по одному в строке'), 7)}<div class="hint">Формат <span class="syntax">слово — перевод</span>. Если перевод не указан, подставим его сами для частых слов.</div>`,
+  read: f => ({ items: richLines(f.lines.value).map(richPair).map(([a, b]) => [a, b || autoTranslate(richPlain(a))]) }),
 };
 
 /* Gap exercises checked gap by gap (choose a word / type a word / drag a word): 3 attempts per gap.
@@ -208,15 +209,15 @@ T.test = {
   def: () => ({ qs: [{ q: 'Вопрос', opts: [{ t: 'Верный ответ', c: true }, { t: 'Неверный', c: false }] }] }),
   render: (ex, st) => ex.data.qs.map((q, qi) => {
     const multi = q.multi ?? q.opts.filter(o => o.c).length > 1, sel = st.d.s?.[qi] || [];
-    return `<div class="q"><div class="q-t">${ex.data.qs.length > 1 ? `<span class="faint question-number">${qi + 1}.</span>` : ''}<span class="question-text">${esc(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}${st.final && st.res ? `<span class="badge ${st.res[qi] ? 'ok' : 'bad'}">${I(st.res[qi] ? 'check' : 'x')} ${st.res[qi] ? 'Верно' : 'Неверно'}</span>` : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${q.opts.map((o, oi) => {
+    return `<div class="q"><div class="q-t">${ex.data.qs.length > 1 ? `<span class="faint question-number">${qi + 1}.</span>` : ''}<span class="question-text">${richText(q.q)}</span>${multi ? '<span class="badge">несколько ответов</span>' : ''}${st.final && st.res ? `<span class="badge ${st.res[qi] ? 'ok' : 'bad'}">${I(st.res[qi] ? 'check' : 'x')} ${st.res[qi] ? 'Верно' : 'Неверно'}</span>` : ''}</div><div class="opts" role="${multi ? 'group' : 'radiogroup'}">${q.opts.map((o, oi) => {
       let c = sel.includes(oi) ? 'sel' : '';
       if (st.res) { if (sel.includes(oi)) c = (q.multi != null || st.final && st.ctx.mode === 'student' ? st.res[qi] : o.c) ? 'ok' : 'bad'; else if (st.reveal && o.c) c = 'ok'; }
       else if (st.reveal && o.c) c += ' ok';
-      return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="t-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span>${esc(o.t)}</button>`;
+      return `<button class="opt ${multi ? 'multi' : ''} ${c}" data-act="t-opt" data-q="${qi}" data-o="${oi}" ${st.inter ? '' : 'disabled'} role="${multi ? 'checkbox' : 'radio'}" aria-checked="${sel.includes(oi)}"><span class="mk"></span><span class="opt-text">${richText(o.t)}</span></button>`;
     }).join('')}</div></div>`;
   }).join(''),
   eval: (ex, d) => ex.data.qs.map((q, qi) => { const sel = (d.s?.[qi] || []).slice().sort().join(','); const right = q.opts.map((o, i) => o.c ? i : -1).filter(i => i >= 0).join(','); return sel === right; }),
-  editor: ex => `<div id="qed">${ex.data.qs.map((q, qi) => `<div class="qb" data-qi="${qi}"><div class="row"><span class="ex-num">${qi + 1}</span><input class="input q-text" value="${esc(q.q)}" placeholder="Вопрос" aria-label="Вопрос ${qi + 1}"><button type="button" class="btn icon sm ghost" data-act="q-del" data-qi="${qi}" aria-label="Удалить вопрос" title="Удалить вопрос">${I('trash')}</button></div>${q.opts.map((o, oi) => `<div class="opt-row"><input type="checkbox" class="check o-c" ${o.c ? 'checked' : ''} aria-label="Правильный ответ" title="Отметить правильным"><input class="input o-text" value="${esc(o.t)}" placeholder="Вариант ответа" aria-label="Вариант ${oi + 1}"><button type="button" class="btn icon sm ghost" data-act="o-del" data-qi="${qi}" data-oi="${oi}" aria-label="Удалить вариант">${I('x')}</button></div>`).join('')}<button type="button" class="btn xs ghost mt-s" data-act="o-add" data-qi="${qi}">${I('plus', 's16')} Добавить ответ</button></div>`).join('')}</div><button type="button" class="add-ex mt" data-act="q-add">${I('plus')} Добавить вопрос</button><div class="hint">Отметьте галочкой правильные ответы. Если правильных несколько, студент увидит подсказку «несколько ответов».</div>`,
+  editor: ex => `<div id="qed">${ex.data.qs.map((q, qi) => `<div class="qb" data-qi="${qi}"><div class="row"><span class="ex-num">${qi + 1}</span>${richLine('class="q-text"', q.q, `Вопрос ${qi + 1}`, 'Вопрос')}<button type="button" class="btn icon sm ghost" data-act="q-del" data-qi="${qi}" aria-label="Удалить вопрос" title="Удалить вопрос">${I('trash')}</button></div>${q.opts.map((o, oi) => `<div class="opt-row"><input type="checkbox" class="check o-c" ${o.c ? 'checked' : ''} aria-label="Правильный ответ" title="Отметить правильным">${richLine('class="o-text"', o.t, `Вариант ${oi + 1}`, 'Вариант ответа')}<button type="button" class="btn icon sm ghost" data-act="o-del" data-qi="${qi}" data-oi="${oi}" aria-label="Удалить вариант">${I('x')}</button></div>`).join('')}<button type="button" class="btn xs ghost mt-s" data-act="o-add" data-qi="${qi}">${I('plus', 's16')} Добавить ответ</button></div>`).join('')}</div><button type="button" class="add-ex mt" data-act="q-add">${I('plus')} Добавить вопрос</button><div class="hint">Отметьте галочкой правильные ответы. Если правильных несколько, студент увидит подсказку «несколько ответов».</div>`,
   read: f => ({ qs: $$('.qb', f).map(b => ({ q: $('.q-text', b).value, opts: $$('.opt-row', b).map(r => ({ t: $('.o-text', r).value, c: $('.o-c', r).checked })) })) }),
 };
 
@@ -280,13 +281,13 @@ T.truefalse = {
       const icon = result === 'bad' ? 'x' : result === 'ok' || solution ? 'check' : '';
       return `<button class="tf ${selected ? 'sel' : ''} ${solution ? 'ok' : result}" data-act="tf" data-i="${i}" data-v="${val === 'ns' ? 2 : val ? 1 : 0}" aria-pressed="${selected}" ${st.inter && !done ? '' : 'disabled'}>${icon ? `<span class="tf-mark" aria-hidden="true">${I(icon, 's16')}</span>` : ''}<span translate="no">${label}</span>${icon ? `<span class="sr"> — ${solution ? 'правильный ответ' : result === 'ok' ? 'верно' : 'неверно'}</span>` : ''}</button>`;
     };
-    return `<div class="tf-row"><span class="tf-count" aria-hidden="true">${i + 1} / ${all.length}</span><p class="tf-statement" lang="en">${esc(it.s)}</p><div class="tf-options ${ex.data.ns ? 'three' : ''}" role="group" aria-label="${esc(it.s)}">${option(true, TF_LABELS[0])}${option(false, TF_LABELS[1])}${ex.data.ns ? option('ns', TF_LABELS[2]) : ''}</div></div>`;
+    return `<div class="tf-row"><span class="tf-count" aria-hidden="true">${i + 1} / ${all.length}</span><p class="tf-statement" lang="en">${richText(it.s)}</p><div class="tf-options ${ex.data.ns ? 'three' : ''}" role="group" aria-label="${esc(richPlain(it.s))}">${option(true, TF_LABELS[0])}${option(false, TF_LABELS[1])}${ex.data.ns ? option('ns', TF_LABELS[2]) : ''}</div></div>`;
   }).join('')}</div>`,
   eval: (ex, d) => ex.data.items.map((it, i) => d.s?.[i] === it.v),
-  editor: ex => `<label class="label">Утверждения — по одному в строке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.items.map(it => (it.v === 'ns' ? '? ' : it.v ? '+ ' : '- ') + it.s).join('\n'))}</textarea><div class="hint">Начните строку с <span class="syntax">+</span>, если утверждение верное, и с <span class="syntax">-</span>, если неверное. <span>Если в тексте об этом не сказано, начните с</span> <span class="syntax">?</span></div>
+  editor: ex => `<span class="label">Утверждения — по одному в строке</span>${richField('lines', ex.data.items.map(it => (it.v === 'ns' ? '? ' : it.v ? '+ ' : '- ') + it.s).join('\n'), tr('Утверждения — по одному в строке'), 6)}<div class="hint">Начните строку с <span class="syntax">+</span>, если утверждение верное, и с <span class="syntax">-</span>, если неверное. <span>Если в тексте об этом не сказано, начните с</span> <span class="syntax">?</span></div>
     <label class="check-row mt"><input type="checkbox" name="ns" ${ex.data.ns ? 'checked' : ''}><span>Третий ответ «Не указано»</span></label>`,
   read: f => {
-    const items = lines(f.lines.value).map(l => ({ v: l.startsWith('?') ? 'ns' : !l.startsWith('-'), s: l.replace(/^[+\-?]\s*/, '') }));
+    const items = richLines(f.lines.value).map(r => { const l = richPlain(r); return { v: l.startsWith('?') ? 'ns' : !l.startsWith('-'), s: richPieces(r, [l.replace(/^[+\-?]\s*/, '')])[0] }; });
     return { ...(f.ns.checked || items.some(it => it.v === 'ns') ? { ns: true } : {}), items };
   },
 };
@@ -311,7 +312,7 @@ function matchOld(ex, st) {
       const secondary = linked ? pairs[partner]?.[left ? 1 : 0] : '';
       const answer = left && st.reveal && !st.res?.[i] ? pair[1] : null;
       const status = result === 'ok' ? 'Верно' : result === 'bad' ? 'Неверно' : 'Пара';
-      return `<button class="m-item m-${side} ${active ? 'sel' : ''} ${linked ? 'linked' : ''} ${result}" style="--match-row:${row + 1}" data-act="m-${side}" data-i="${i}" aria-pressed="${active || linked}" ${st.inter && !fixed ? '' : 'disabled'}><span class="m-copy"><span>${esc(pair[left ? 0 : 1])}</span>${answer != null ? `<span class="m-solution">Ответ: ${esc(answer)}</span>` : ''}${linked ? `<span class="sr">${status}: ${esc(secondary || '')}</span>` : ''}</span><span class="m-port" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : ''}</span></button>`;
+      return `<button class="m-item m-${side} ${active ? 'sel' : ''} ${linked ? 'linked' : ''} ${result}" style="--match-row:${row + 1}" data-act="m-${side}" data-i="${i}" aria-pressed="${active || linked}" ${st.inter && !fixed ? '' : 'disabled'}><span class="m-copy"><span>${richText(pair[left ? 0 : 1])}</span>${answer != null ? `<span class="m-solution">Ответ: ${esc(richPlain(answer))}</span>` : ''}${linked ? `<span class="sr">${status}: ${esc(richPlain(secondary))}</span>` : ''}</span><span class="m-port" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : ''}</span></button>`;
     };
     const paths = links.map(i => {
       const start = i * 100 + 50;
@@ -324,7 +325,7 @@ function matchOld(ex, st) {
    after 3 mistakes the right pair is put together for the student. */
 const MTF = {};          // key -> { l, r }: the wrong pair, red for a moment
 const MTJ = {};          // key -> the pair that has just been joined
-const matchFits = (pairs, li) => pairs.map((p, r) => r === li || norm(p[1]) === norm(pairs[li][1]) ? r : -1).filter(r => r >= 0);
+const matchFits = (pairs, li) => pairs.map((p, r) => r === li || norm(richPlain(p[1])) === norm(richPlain(pairs[li][1])) ? r : -1).filter(r => r >= 0);
 function matchLive(ex, st) {
   const pairs = ex.data.pairs; if (!pairs.length) return '';
   const all = pairs.map((_, i) => i), gaps = st.A?.gaps || [], m = st.A?.v?.m || {}, flash = MTF[st.k];
@@ -332,13 +333,13 @@ function matchLive(ex, st) {
   const left = all.filter(i => !done.includes(i)), right = shuffle(all, ex.id).filter(i => !used.has(i));
   const card = (side, i) => {
     const l = side === 'l', on = (l ? st.d.l : st.d.r) === i, bad = flash?.[side] === i;
-    const answer = l && st.reveal ? `<span class="m-solution">Ответ: ${esc(pairs[i][1])}</span>` : '';
-    return `<button type="button" class="pair-card ${on ? 'sel' : ''} ${bad ? 'bad' : ''}" data-act="m-${side}" data-i="${i}" aria-pressed="${on}" ${st.inter ? '' : 'disabled'}><span>${esc(pairs[i][l ? 0 : 1])}</span>${answer}</button>`;
+    const answer = l && st.reveal ? `<span class="m-solution">Ответ: ${esc(richPlain(pairs[i][1]))}</span>` : '';
+    return `<button type="button" class="pair-card ${on ? 'sel' : ''} ${bad ? 'bad' : ''}" data-act="m-${side}" data-i="${i}" aria-pressed="${on}" ${st.inter ? '' : 'disabled'}><span>${richText(pairs[i][l ? 0 : 1])}</span>${answer}</button>`;
   };
   const open = left.map((li, n) => `<div class="pair-row">${card('l', li)}${gapDots(gaps[li] || {})}${right[n] != null ? card('r', right[n]) : '<span></span>'}</div>`).join('');
   const joined = done.map(i => {
     const g = gaps[i], note = g.shown ? 'показан правильный ответ' : 'верно';
-    return `<div class="pair-row is-done ${g.shown ? 'shown' : ''} ${MTJ[st.k] === i ? 'just' : ''}"><span class="pair-card">${esc(pairs[i][0])}</span>${gapDots(g)}<span class="pair-card"><span>${esc(pairs[m[i]]?.[1] ?? '')}</span><span class="sr"> — ${note}</span></span></div>`;
+    return `<div class="pair-row is-done ${g.shown ? 'shown' : ''} ${MTJ[st.k] === i ? 'just' : ''}"><span class="pair-card"><span>${richText(pairs[i][0])}</span></span>${gapDots(g)}<span class="pair-card"><span>${richText(pairs[m[i]]?.[1])}</span><span class="sr"> — ${note}</span></span></div>`;
   }).join('');
   return `${st.inter ? '<p class="hint drag-hint">Нажмите карточку слева, затем её пару справа. На каждую пару 3 попытки.</p>' : ''}<div class="pairs">${open}${joined}</div>`;
 }
@@ -348,23 +349,23 @@ T.match = {
   parts: ex => ex.data.pairs.length,
   render: (ex, st) => st.A && !st.A.gaps ? matchOld(ex, st) : matchLive(ex, st),
   eval: (ex, d) => ex.data.pairs.map((_, li) => d.m?.[li] != null && matchFits(ex.data.pairs, li).includes(+d.m[li])),
-  editor: ex => `<label class="label">Пары — по одной в строке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.pairs.map(p => p.join(' — ')).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">cat — кот</span>. Правая колонка перемешается.</div>`,
-  read: f => ({ pairs: lines(f.lines.value).map(splitPair) }),
+  editor: ex => `<span class="label">Пары — по одной в строке</span>${richField('lines', ex.data.pairs.map(p => p.join(' — ')).join('\n'), tr('Пары — по одной в строке'), 6)}<div class="hint">Формат <span class="syntax">cat — кот</span>. Правая колонка перемешается.</div>`,
+  read: f => ({ pairs: richLines(f.lines.value).map(richPair) }),
 };
 
 T.order_sentence = {
   label: 'Составь предложение', icon: 'blocks', auto: true,
   def: () => ({ items: ['I am from Kazakhstan', 'Nice to meet you'] }),
   render: (ex, st) => ex.data.items.map((s, si) => {
-    const w = s.split(/\s+/), pool = shuffle(w, ex.id + si), b = st.d.b?.[si] || [];
+    const w = richWords(s), pool = shuffle(w, ex.id + si), b = st.d.b?.[si] || [];
     const fixed = st.lock?.[si], can = st.inter && !fixed;
-    return `<div class="q"><div class="build ${rcls(st, si)}">${b.map((wi, pos) => `<button class="chip-w" data-act="os-rm" data-s="${si}" data-p="${pos}" ${can ? '' : 'disabled'}>${esc(w[wi])}</button>`).join('') || '<span class="faint small">Нажимайте слова по порядку</span>'}</div>
-    ${can ? `<div class="row wrap gap-s">${pool.map(wi => `<button class="chip-w ${b.includes(wi) ? 'used' : ''}" data-act="os-add" data-s="${si}" data-w="${wi}" ${b.includes(wi) ? 'disabled' : ''}>${esc(w[wi])}</button>`).join('')}</div>` : ''}
-    ${st.reveal && (!st.res || !st.res[si]) ? `<div class="right-ans mt-s" style="margin-left:0">${esc(s)}</div>` : ''}</div>`;
+    return `<div class="q"><div class="build ${rcls(st, si)}">${b.map((wi, pos) => `<button class="chip-w" data-act="os-rm" data-s="${si}" data-p="${pos}" ${can ? '' : 'disabled'}><span>${richText(w[wi])}</span></button>`).join('') || '<span class="faint small">Нажимайте слова по порядку</span>'}</div>
+    ${can ? `<div class="row wrap gap-s">${pool.map(wi => `<button class="chip-w ${b.includes(wi) ? 'used' : ''}" data-act="os-add" data-s="${si}" data-w="${wi}" ${b.includes(wi) ? 'disabled' : ''}><span>${richText(w[wi])}</span></button>`).join('')}</div>` : ''}
+    ${st.reveal && (!st.res || !st.res[si]) ? `<div class="right-ans mt-s" style="margin-left:0">${richText(s)}</div>` : ''}</div>`;
   }).join(''),
-  eval: (ex, d) => ex.data.items.map((s, si) => { const w = s.split(/\s+/); return norm((d.b?.[si] || []).map(i => w[i]).join(' ')) === norm(s); }),
-  editor: ex => `<label class="label">Предложения — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.join('\n'))}</textarea><div class="hint">Пробел разделяет плитки. Студент соберёт предложение из перемешанных слов.</div>`,
-  read: f => ({ items: lines(f.lines.value) }),
+  eval: (ex, d) => ex.data.items.map((s, si) => { const plain = richPlain(s), w = plain.split(/\s+/); return norm((d.b?.[si] || []).map(i => w[i]).join(' ')) === norm(plain); }),
+  editor: ex => `<span class="label">Предложения — по одному в строке</span>${richField('lines', ex.data.items.join('\n'), tr('Предложения — по одному в строке'), 5)}<div class="hint">Пробел разделяет плитки. Студент соберёт предложение из перемешанных слов.</div>`,
+  read: f => ({ items: richLines(f.lines.value) }),
 };
 
 T.order_text = {
@@ -378,29 +379,29 @@ T.order_text = {
       const result = rcls(st, k), fixed = st.lock?.[k], at = free.indexOf(k);
       const up = free[at - 1], down = free[at + 1];
       const tools = st.inter && !fixed ? `<div class="order-tools"><button data-act="ot-up" data-k="${k}" data-to="${up ?? ''}" ${up == null ? 'disabled' : ''} aria-label="Поднять строку ${k + 1}">${I('up', 's16')}</button><button data-act="ot-down" data-k="${k}" data-to="${down ?? ''}" ${down == null ? 'disabled' : ''} aria-label="Опустить строку ${k + 1}">${I('down', 's16')}</button></div>` : '';
-      return `<li class="otl ${result} ${fixed ? 'is-locked' : ''}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${esc(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter && !fixed ? '<span class="order-grip" aria-hidden="true"></span>' : ''}${tools}</li>`;
+      return `<li class="otl ${result} ${fixed ? 'is-locked' : ''}" data-order-row="${k}"><span class="order-position" aria-hidden="true">${result ? I(result === 'bad' ? 'x' : 'check', 's16') : String(k + 1).padStart(2, '0')}</span><span class="order-text">${richText(ex.data.lines[li])}${result ? `<span class="sr"> — ${result === 'ok' ? 'верная позиция' : 'неверная позиция'}</span>` : ''}</span>${st.inter && !fixed ? '<span class="order-grip" aria-hidden="true"></span>' : ''}${tools}</li>`;
     }).join('');
-    const solution = st.reveal && (!st.res || !ok(st.res)) ? `<div class="order-solution"><span>Правильный порядок</span><ol>${ex.data.lines.map(line => `<li>${esc(line)}</li>`).join('')}</ol></div>` : '';
+    const solution = st.reveal && (!st.res || !ok(st.res)) ? `<div class="order-solution"><span>Правильный порядок</span><ol>${ex.data.lines.map(line => `<li>${richText(line)}</li>`).join('')}</ol></div>` : '';
     return `${st.inter ? '<p class="exercise-guide"><span class="order-drag-guide">Перетащите строку на нужное место или используйте стрелки.</span><span class="order-touch-guide">Удерживайте строку и перетащите её или используйте стрелки.</span></p>' : ''}<ol class="order-list ${st.inter ? 'is-sortable' : ''}" aria-label="Строки упражнения">${rows}</ol>${solution}`;
   },
   eval: (ex, d) => (d.o || []).map((li, k) => li === k),
-  editor: ex => `<label class="label">Строки в правильном порядке</label><textarea class="input" name="lines" rows="6">${esc(ex.data.lines.join('\n'))}</textarea><div class="hint">Каждая строка — отдельный кусок. Студент получит их перемешанными.</div>`,
-  read: f => ({ lines: lines(f.lines.value) }),
+  editor: ex => `<span class="label">Строки в правильном порядке</span>${richField('lines', ex.data.lines.join('\n'), tr('Строки в правильном порядке'), 6)}<div class="hint">Каждая строка — отдельный кусок. Студент получит их перемешанными.</div>`,
+  read: f => ({ lines: richLines(f.lines.value) }),
 };
 
 T.unscramble = {
   label: 'Собери слово из букв', icon: 'shuffle', auto: true,
   def: () => ({ items: [{ w: 'summer', hint: 'тёплый сезон' }] }),
   render: (ex, st) => ex.data.items.map((it, i) => {
-    const L = it.w.split(''), pool = shuffle(L, ex.id + i), b = st.d.b?.[i] || [];
+    const L = richLetters(it.w), pool = shuffle(L, ex.id + i), b = st.d.b?.[i] || [];
     const can = st.inter && !st.lock?.[i];
-    return `<div class="q center"><div class="small muted mb-s">${esc(it.hint || '')}</div><div class="slot-line ${rcls(st, i)}">${L.map((_, k) => `<button class="slot" data-act="us-rm" data-i="${i}" data-p="${k}" ${can && b[k] != null ? '' : 'disabled'}>${b[k] != null ? esc(L[b[k]]) : ''}</button>`).join('')}</div>
-    ${can ? `<div class="letters">${pool.map(li => `<button class="letter ${b.includes(li) ? 'used' : ''}" data-act="us-add" data-i="${i}" data-l="${li}" ${b.includes(li) ? 'disabled' : ''}>${esc(L[li])}</button>`).join('')}</div>` : ''}
-    ${st.reveal && (!st.res || !st.res[i]) ? `<div class="right-ans">${esc(it.w)}</div>` : ''}</div>`;
+    return `<div class="q center"><div class="small muted mb-s">${richText(it.hint)}</div><div class="slot-line ${rcls(st, i)}">${L.map((_, k) => `<button class="slot" data-act="us-rm" data-i="${i}" data-p="${k}" ${can && b[k] != null ? '' : 'disabled'}>${b[k] != null ? richText(L[b[k]]) : ''}</button>`).join('')}</div>
+    ${can ? `<div class="letters">${pool.map(li => `<button class="letter ${b.includes(li) ? 'used' : ''}" data-act="us-add" data-i="${i}" data-l="${li}" ${b.includes(li) ? 'disabled' : ''}>${richText(L[li])}</button>`).join('')}</div>` : ''}
+    ${st.reveal && (!st.res || !st.res[i]) ? `<div class="right-ans">${richText(it.w)}</div>` : ''}</div>`;
   }).join(''),
-  eval: (ex, d) => ex.data.items.map((it, i) => { const L = it.w.split(''); return norm((d.b?.[i] || []).map(k => L[k]).join('')) === norm(it.w); }),
-  editor: ex => `<label class="label">Слова — по одному в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.items.map(it => it.hint ? `${it.w} — ${it.hint}` : it.w).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">слово — подсказка</span>, подсказка необязательна.</div>`,
-  read: f => ({ items: lines(f.lines.value).map(splitPair).map(([w, hint]) => ({ w, hint })) }),
+  eval: (ex, d) => ex.data.items.map((it, i) => { const plain = richPlain(it.w), L = plain.split(''); return norm((d.b?.[i] || []).map(k => L[k]).join('')) === norm(plain); }),
+  editor: ex => `<span class="label">Слова — по одному в строке</span>${richField('lines', ex.data.items.map(it => it.hint ? `${it.w} — ${it.hint}` : it.w).join('\n'), tr('Слова — по одному в строке'), 5)}<div class="hint">Формат <span class="syntax">слово — подсказка</span>, подсказка необязательна.</div>`,
+  read: f => ({ items: richLines(f.lines.value).map(richPair).map(([w, hint]) => ({ w, hint })) }),
 };
 
 T.columns = {
@@ -409,13 +410,13 @@ T.columns = {
   all: ex => { if (ex.data.bank) return ex.data.bank; const W = []; ex.data.cols.forEach((c, ci) => c.words.forEach(w => W.push({ w, ci }))); return W; },
   render: (ex, st) => {
     const W = T.columns.all(ex), order = shuffle(W, ex.id), a = st.d.a || {};
-    const chip = wi => `<button class="chip-w ${st.d.sel === wi ? 'sel' : ''} ${st.res ? (st.res[wi] ? 'ok' : 'bad') : ''}" data-act="col-w" data-w="${wi}" ${st.inter ? '' : 'disabled'}>${esc(W[wi].w)}</button>`;
+    const chip = wi => `<button class="chip-w ${st.d.sel === wi ? 'sel' : ''} ${st.res ? (st.res[wi] ? 'ok' : 'bad') : ''}" data-act="col-w" data-w="${wi}" ${st.inter ? '' : 'disabled'}><span>${richText(W[wi].w)}</span></button>`;
     return `${st.inter ? `<div class="bank col-bank">${order.filter(wi => a[wi] == null).map(chip).join('') || '<span class="faint small">Все слова разложены</span>'}</div><p class="hint mb">Перетащите слово в колонку или нажмите слово, затем колонку.</p>` : ''}
-    <div class="cols ${st.inter ? 'is-sortable' : ''}">${ex.data.cols.map((c, ci) => `<div class="colbox" data-act="col-c" data-c="${ci}" role="button" tabindex="0" aria-label="Колонка ${esc(c.name)}"><h5>${esc(c.name)}</h5>${order.filter(wi => a[wi] == ci).map(chip).join('')}${st.reveal ? `<div class="right-ans" style="margin:0">${c.words.map(esc).join(', ')}</div>` : ''}</div>`).join('')}</div>`;
+    <div class="cols ${st.inter ? 'is-sortable' : ''}">${ex.data.cols.map((c, ci) => `<div class="colbox" data-act="col-c" data-c="${ci}" role="button" tabindex="0" aria-label="Колонка ${esc(richPlain(c.name))}"><h5>${richText(c.name)}</h5>${order.filter(wi => a[wi] == ci).map(chip).join('')}${st.reveal ? `<div class="right-ans" style="margin:0">${c.words.map(w => richText(w)).join(', ')}</div>` : ''}</div>`).join('')}</div>`;
   },
   eval: (ex, d) => T.columns.all(ex).map((x, wi) => d.a?.[wi] != null && +d.a[wi] === x.ci),
-  editor: ex => `<label class="label">Колонки — по одной в строке</label><textarea class="input" name="lines" rows="5">${esc(ex.data.cols.map(c => `${c.name}: ${c.words.join(', ')}`).join('\n'))}</textarea><div class="hint">Формат <span class="syntax">Колонка: слово, слово, слово</span>.</div>`,
-  read: f => ({ cols: lines(f.lines.value).map(l => { const [n, ...r] = l.split(':'); return { name: n.trim(), words: r.join(':').split(',').map(x => x.trim()).filter(Boolean) }; }) }),
+  editor: ex => `<span class="label">Колонки — по одной в строке</span>${richField('lines', ex.data.cols.map(c => `${c.name}: ${c.words.join(', ')}`).join('\n'), tr('Колонки — по одной в строке'), 5)}<div class="hint">Формат <span class="syntax">Колонка: слово, слово, слово</span>.</div>`,
+  read: f => ({ cols: richLines(f.lines.value).map(l => { const [n, ...r] = richPlain(l).split(':'), [name, ...words] = richPieces(l, [n.trim(), ...r.join(':').split(',').map(x => x.trim()).filter(Boolean)]); return { name, words }; }) }),
 };
 
 const waveBars = n => `<div class="wave" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="height:${6 + (hashStr('w' + i) % 16)}px"></i>`).join('')}</div>`;
@@ -438,7 +439,7 @@ T.audio = {
       <span class="au-time xs b nowrap">0:00 / 0:00</span>
       <button class="btn sm ghost au-speed" data-act="au-speed" aria-label="Скорость воспроизведения" title="Скорость">1×</button></div>
       ${limited ? `<p class="hint au-left">${out ? 'Прослушивания закончились' : `Можно прослушать ещё ${d.maxPlays - plays} из ${d.maxPlays}`}</p>` : (st.ctx.teacher && d.maxPlays ? `<p class="hint">Студент сможет прослушать ${d.maxPlays} ${plural(d.maxPlays, 'раз', 'раза', 'раз')}</p>` : '')}
-      ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от студентов' : ''}</summary><p class="mt-s muted">${txt(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
+      ${tr && (d.showTr || st.ctx.teacher) ? `<details class="audio-notes"><summary>${esc(d.transcriptLabel || 'Показать транскрипцию')}${!d.showTr ? ' · скрыта от студентов' : ''}</summary><p class="mt-s muted">${richText(tr)}</p></details>` : ''}${mediaCredit(d.source)}`;
   },
   editor: ex => { const d = ex.data, isFile = isOwnFile(d.src); return `<span class="label">Аудиофайл</span>
     <div class="rec">${d.src ? `<audio controls src="${esc(d.src)}" style="flex:1;min-width:0"></audio>` : `<span class="ibox">${I('headphones')}</span><span class="grow small muted">Файл не загружен</span>`}<label class="btn sm">${I('upload', 's16')} ${isFile ? 'Заменить файл' : 'Загрузить файл'}<input type="file" accept="audio/*" data-upload-audio hidden></label></div>
@@ -446,7 +447,7 @@ T.audio = {
     <input type="hidden" name="src" value="${esc(isFile ? d.src : '')}"><input type="hidden" name="fname" value="${esc(d.name || '')}"><input type="hidden" name="originalSrc" value="${esc(d.src || '')}"><input type="hidden" name="mediaSource" value="${esc(d.source || '')}"><input type="hidden" name="transcriptLabel" value="${esc(d.transcriptLabel || '')}">
     <div class="field mt"><label class="label" for="au-url">…или ссылка на аудио</label><input class="input" id="au-url" name="url" value="${esc(isFile ? '' : d.src || '')}" placeholder="https://example.com/audio.mp3"></div>
     <div class="hint">mp3, m4a, wav или ogg, до ${LL_CLOUD ? '50' : '3'} МБ.</div>
-    <div class="field mt"><label class="label" for="au-tr">Транскрипция</label><textarea class="input" id="au-tr" name="transcript" rows="4" placeholder="Текст записи">${esc(d.transcript ?? d.text ?? '')}</textarea></div>
+    <div class="field mt"><span class="label">Транскрипция</span>${richField('transcript', d.transcript ?? d.text ?? '', tr('Транскрипция'), 4)}</div>
     <label class="row mb" style="cursor:pointer"><input type="checkbox" class="check" name="showTr" ${d.showTr !== false ? 'checked' : ''}> <span class="small">Показывать студенту кнопку «Показать транскрипцию»</span></label>
     <div class="field"><label class="label" for="au-max">Сколько раз студент может прослушать</label><select class="input" id="au-max" name="maxPlays">${[[0, 'Без ограничений'], [1, '1 раз'], [2, '2 раза'], [3, '3 раза']].map(([v, l]) => `<option value="${v}" ${+d.maxPlays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`; },
   read: f => { const url = f.url.value.trim(), src = url || f.src.value; return { src, name: url ? '' : f.fname.value, transcript: f.transcript.value, showTr: f.showTr.checked, maxPlays: +f.maxPlays.value, source: src === f.originalSrc.value ? f.mediaSource.value : '', transcriptLabel: f.transcriptLabel.value }; },
@@ -470,8 +471,8 @@ document.addEventListener('error', e => { if (e.target.matches?.('[data-au]')) {
 T.image = {
   label: 'Картинка', icon: 'image', info: true,
   def: () => ({ url: '', caption: '' }),
-  render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(ex.data.caption || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="media-cap">${esc(ex.data.caption)}</p>` : ''}</div>`,
-  editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(isOwnFile(ex.data.url) ? '' : ex.data.url)}" placeholder="https://…" data-keep="${isOwnFile(ex.data.url) ? '1' : ''}"><input type="hidden" name="file" value="${esc(isOwnFile(ex.data.url) ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><label class="label">Подпись</label><input class="input" name="caption" value="${esc(ex.data.caption)}"></div>`,
+  render: ex => `<div class="media">${ex.data.url ? `<img src="${esc(ex.data.url)}" alt="${esc(richPlain(ex.data.caption) || 'Картинка к уроку')}">` : emptyBox('image', 'Картинка не добавлена', 'Учитель ещё не загрузил изображение')}${ex.data.caption ? `<p class="media-cap">${richText(ex.data.caption)}</p>` : ''}</div>`,
+  editor: ex => `<label class="label">Ссылка на картинку</label><input class="input" name="url" value="${esc(isOwnFile(ex.data.url) ? '' : ex.data.url)}" placeholder="https://…" data-keep="${isOwnFile(ex.data.url) ? '1' : ''}"><input type="hidden" name="file" value="${esc(isOwnFile(ex.data.url) ? ex.data.url : '')}"><div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить файл<input type="file" accept="image/*" data-upload="file" hidden></label>${ex.data.url.startsWith('data:') ? '<span class="badge ok">Файл загружен</span>' : ''}</div><div class="field mt"><span class="label">Подпись</span>${richLine('name="caption"', ex.data.caption, 'Подпись')}</div>`,
   read: f => ({ url: f.url.value.trim() || f.file.value, caption: f.caption.value }),
 };
 
@@ -484,7 +485,7 @@ const ytId = u => (String(u).match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11
 T.video = {
   label: 'Видео', icon: 'video', info: true,
   def: () => ({ url: '' }),
-  render: ex => { const frame = videoFrame(ex.data.url); return `<div class="media">${frame ? `<div class="ratio"><iframe src="${esc(frame)}" allowfullscreen loading="lazy" title="${esc(ex.title || 'Видео')}"></iframe></div>` : ex.data.url ? `<div class="ratio"><video src="${esc(ex.data.url)}" controls playsinline preload="metadata" aria-label="${esc(ex.title || 'Видео')}"></video></div>` : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или видеофайл')}${mediaCredit(ex.data.source)}</div>`; },
+  render: ex => { const frame = videoFrame(ex.data.url); return `<div class="media">${frame ? `<div class="ratio"><iframe src="${esc(frame)}" allowfullscreen loading="lazy" title="${esc(richPlain(ex.title) || 'Видео')}"></iframe></div>` : ex.data.url ? `<div class="ratio"><video src="${esc(ex.data.url)}" controls playsinline preload="metadata" aria-label="${esc(richPlain(ex.title) || 'Видео')}"></video></div>` : emptyBox('video', 'Видео не добавлено', 'Вставьте ссылку на YouTube или видеофайл')}${mediaCredit(ex.data.source)}</div>`; },
   editor: ex => `<label class="label">Ссылка на YouTube или видеофайл</label><input class="input" name="url" value="${esc(ex.data.url)}" placeholder="https://www.youtube.com/watch?v=…">${LL_CLOUD ? `<div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить видеофайл<input type="file" accept="video/mp4,video/webm,video/quicktime" data-upload-video hidden></label><span class="hint">mp4, webm или mov до 50 МБ</span></div>` : ''}<input type="hidden" name="originalUrl" value="${esc(ex.data.url)}"><input type="hidden" name="mediaSource" value="${esc(ex.data.source || '')}">`,
   read: f => ({ url: f.url.value.trim(), source: f.url.value.trim() === f.originalUrl.value ? f.mediaSource.value : '' }),
 };
@@ -667,7 +668,7 @@ function renderEx(ex, ctx, num) {
   }
   const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
   const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от студентов</span>` : ''}${tools}</div>` : '')
-    : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${esc(ex.title)}</h3>` : ''}`;
+    : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${richText(ex.title)}</h3>` : ''}`;
   let foot = '';
   const A = st.A;
   if (st.final && ctx.mode !== 'preview') foot = finalFoot(st);
@@ -702,7 +703,23 @@ function renderEx(ex, ctx, num) {
   else if (LL_CLOUD && t.review && A?.review && ctx.mode === 'student') foot = A.ai && !ctx.finished
     ? `<span class="badge indigo">${I('check')} Отправлено куратору</span><span class="xs muted">Ответ ушёл вместе с проверкой ИИ. Исправленный ответ можно проверить ещё раз или отправить кнопкой.</span><button class="btn sm" data-act="ex-send">${I('send', 's16')} Отправить куратору</button>`
     : `<span class="badge indigo">${I('check')} Отправлено куратору</span>`;
+  if (canRedo(ex, st)) foot += `<button class="btn sm" data-act="ex-again">${I('refresh', 's16')} Выполнить заново</button>`;
   return `<div class="ex ${ex.hidden ? 'hidden-ex' : ''} ${t.noHead ? 'ex-content' : ''}" data-type="${esc(ex.type)}" data-k="${esc(st.k)}" data-ex="${ex.id}" id="ex-${ex.id}">${top}${t.render(ex, st)}${ex.type === 'essay' || ex.type === 'voice' ? aiBlock(ex, st) : ''}${foot ? `<div class="ex-foot">${foot}</div>` : ''}${note}${commentBlock(ex, st)}</div>`;
+}
+/* Without a limit of attempts: an exercise with mistakes can be done once more, the best result counts (prototype_redo). */
+const canRedo = (ex, st) => LL_CLOUD && st.ctx.mode === 'student' && !st.ctx.finished && !st.final && !!T[ex.type]?.auto && !!st.A && !st.A.partial && !st.A.ok && classNeed(cls_(st.ctx.cid)) > 0;
+async function redoEx(k) {
+  const { ex, ctx } = REG[k], lid = lessonLoc(ex.id)?.lid;
+  if (!lid || cloudSubmitting.has(k)) return;
+  cloudSubmitting.add(k);
+  try {
+    await Cloud.redo(ctx.cid, lid, ex.id);
+    if (me()?.id !== ctx.who) return;
+    delete S.answers[k]; delete TEST_SOL[k]; TEST_SOL_ASKED.delete(k);
+    DR[k] = T[ex.type].init ? T[ex.type].init(ex) : {};
+    refreshEx(k); afterAnswer(ctx);
+  } catch (error) { toast(cloudError(error), 'err'); }
+  finally { cloudSubmitting.delete(k); }
 }
 const TEST_SOL = {}, TEST_SOL_ASKED = new Set();
 function testSolLoad(k, ex, ctx) {
@@ -1157,6 +1174,7 @@ document.addEventListener('pointercancel', event => dgEnd(event, true));
 function afterAnswer(ctx) {
   if (ctx.mode !== 'student') return;
   const p = $('#lesson-progress'); if (p && typeof lessonProgressHtml === 'function') { p.outerHTML = lessonProgressHtml(); lionMount(); }
+  if (typeof scoreLoad === 'function') scoreLoad();
 }
 
 /* ---------- voice recording ---------- */
@@ -1341,6 +1359,7 @@ const EXACT = {
       navigator.locks.request('levelline:auto-submission', () => checkEx(k));
     } else checkEx(k);
   },
+  'ex-again': el => redoEx(kOf(el)),
   'ex-retake': el => {
     const k = kOf(el), entry = REG[k]; if (!entry || !entry.ctx || !finalOf(entry.ex, entry.ctx)?.retake) return;
     RETAKE[k] = true;
@@ -1357,14 +1376,14 @@ const EXACT = {
     if (!T[ex.type].filled(d)) { toast('Сначала выполните задание'); return; }
     if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, d);
     const was = S.answers[k]; setA(k, ctx, { v: JSON.parse(JSON.stringify(d)), review: true, at: Date.now(), ...(was?.redo ? { n: (was.n || 1) + 1 } : {}) }); if (was?.redo) delete S.comments[k]; delete EDITING[k];
-    if (ctx.mode === 'student') { const c = cls_(ctx.cid); notify(c?.teacherId, `${me().name} ответил(а) на «${ex.title || T[ex.type].label}»`, '#/t/home?tab=answers'); save(); }
+    if (ctx.mode === 'student') { const c = cls_(ctx.cid); notify(c?.teacherId, `${me().name} ответил(а) на «${exName(ex)}»`, '#/t/home?tab=answers'); save(); }
     refreshEx(k); afterAnswer(ctx); toast('Ответ отправлен куратору', 'ok');
   },
   'cm-save': async el => {
     const k = kOf(el); const box = el.closest('.ex'); const text = box.querySelector('[data-cm-input]').value.trim();
     const mark = Number(box.querySelector('[data-act="cm-mark"].on')?.dataset.n) || null;
     if (!text && !mark) { toast('Поставьте оценку или напишите отзыв'); return; }
-    const told = () => { const { ex } = REG[k], loc = lessonLoc(ex.id), [sid, cid] = k.split('|'); notify(sid, `${mark ? `Оценка ${mark} из 5` : 'Новый отзыв'}: «${ex.title || T[ex.type].label}»`, loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home'); };
+    const told = () => { const { ex } = REG[k], loc = lessonLoc(ex.id), [sid, cid] = k.split('|'); notify(sid, `${mark ? `Оценка ${mark} из 5` : 'Новый отзыв'}: «${exName(ex)}»`, loc ? `#/s/lesson/${cid}/${loc.lid}?s=${loc.si}` : '#/s/home'); };
     if (LL_CLOUD) {
       const [sid, cid, eid] = k.split('|');
       el.disabled = true;
@@ -1427,7 +1446,7 @@ const EXACT = {
   'au-back': el => { const a = el.closest('[data-player]').querySelector('[data-au]'); a.currentTime = Math.max(0, a.currentTime - 3); },
   'au-speed': el => { const a = el.closest('[data-player]').querySelector('[data-au]'); const sp = [1, 1.25, 0.75]; const n = sp[(sp.indexOf(a.playbackRate) + 1) % sp.length]; a.playbackRate = n; el.textContent = String(n).replace('.', ',') + '×'; },
   'w-add': el => { addWord(me().id, el.dataset.t, el.dataset.tr, currentLessonId()); const k = kOf(el); if (k) refreshEx(k); },
-  'ex-game': el => { const k = kOf(el); const { ex, ctx } = REG[k]; startGame(ex.data.game, ex.data.words.map(([t, tr]) => ({ term: t, tr })), { title: ex.title, onDone: (score, total) => { if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, { score, total }); if (ctx.mode !== 'view') { setA(k, ctx, { done: true, score, total, at: Date.now() }); refreshEx(k); afterAnswer(ctx); } } }); },
+  'ex-game': el => { const k = kOf(el); const { ex, ctx } = REG[k]; startGame(ex.data.game, ex.data.words.map(([t, tr]) => ({ term: t, tr })), { title: richPlain(ex.title), onDone: (score, total) => { if (LL_CLOUD && ctx.mode === 'student') return sendCloudExercise(k, { score, total }); if (ctx.mode !== 'view') { setA(k, ctx, { done: true, score, total, at: Date.now() }); refreshEx(k); afterAnswer(ctx); } } }); },
 };
 function positionGapMenu(menu) {
   const trigger = menu.parentElement?.querySelector('.gap-trigger');
