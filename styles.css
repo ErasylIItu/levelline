@@ -1466,6 +1466,33 @@ button.pair-card.bad{border-color:var(--bad);background:var(--bad-soft);color:va
 .pic-slot .gap-picker .gap-trigger{width:100%;min-height:38px;justify-content:space-between}
 .pic-slot .gap-trigger.is-empty{justify-content:flex-end}
 @media(max-width:600px){.pic-slot>input.gap,.pic-slot .gap-picker .gap-trigger{min-height:44px;height:auto}}
+/* Picture tasks as in Edvibe: number and title in one line, equal square pictures, a white field of the same width under each one. */
+.ex .gap-text.pic-grid{gap:26px 22px}
+.pic-card{gap:12px}
+.pic-card img{border-radius:14px}
+.pic-slot{gap:7px}
+.pic-slot .gap-picker .gap-trigger,.pic-slot>input.gap,.pic-slot .gap.drag-gap{min-height:44px;height:auto;padding:6px 10px;border-width:2px;border-radius:10px;font-size:17px;line-height:1.3;text-align:center;justify-content:center}
+.pic-slot .gap-trigger span{min-width:0}
+.pic-slot .gap-trigger.is-empty span{display:none}
+.pic-slot .gap-trigger.is-empty svg{width:18px;height:18px;color:var(--ink-2)}
+.pic-slot .gap-trigger.is-filled svg{display:none}
+.pic-grid .pic-slot :is(.gap,.gap-trigger):is(.ok,.bad,.shown){background:var(--surface)!important;color:var(--ink)!important}
+.pic-slot .dg-dots{gap:4px}
+.pic-card .right-ans{padding-right:13px;text-align:center;font-size:15px}
+.pic-slot .dg-dots i{width:6px;height:6px}
+.pic-grid .pic-slot :is(.gap,.gap-trigger).shown{border-color:var(--bad)!important}
+.pic-slot .gap-menu{min-width:118px;padding:8px;border-radius:12px;border-color:transparent;box-shadow:0 6px 28px rgba(30,20,60,.18)}
+.pic-slot>.gap-picker{position:relative}
+.pic-slot>.gap-picker:has(.gap-menu:popover-open)::after{content:"";position:absolute;left:50%;top:calc(100% + 6px);width:18px;height:8px;margin-left:-9px;background:var(--surface);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.pic-slot>.gap-picker.menu-above:has(.gap-menu:popover-open)::after{top:auto;bottom:calc(100% + 6px);transform:scaleY(-1)}
+.pic-slot .gap-choice{justify-content:center;text-align:center;font-size:17px}
+.ex-top.pic-top{gap:12px;margin-bottom:18px;align-items:flex-start}
+.pic-top h3{margin:0;flex:1;min-width:0;padding-top:3px}
+.pic-top .ex-num{flex:none;height:34px;padding:0 16px 0 11px;border-radius:8px;background:var(--brand-soft);color:var(--brand-ink);font-size:15px;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 50%,calc(100% - 8px) 100%,0 100%)}
+.pic-edit-row .pic-o{flex:1.2}
+.pic-edit-head{padding:4px 48px 0 66px;font-size:13px;font-weight:600;color:var(--muted)}.pic-edit-head span{flex:1}.pic-edit-head span+span{flex:1.2}
+@media(max-width:600px){.pic-edit-head{display:none}}
+@media(max-width:600px){.ex .gap-text.pic-grid{gap:18px 12px}.pic-card{gap:9px}.pic-slot .gap-picker .gap-trigger,.pic-slot>input.gap,.pic-slot .gap.drag-gap{font-size:16px;padding-inline:6px}.pic-top h3{padding-top:5px}.pic-edit-row{flex-wrap:wrap}.pic-edit-row .pic-w{flex:1 1 calc(100% - 120px)}.pic-edit-row .pic-o{flex:1 1 100%;order:9}}
 /* True / false / not stated */
 .tf-options.three{flex-wrap:wrap}
 @media(max-width:600px){.tf-options.three .tf{max-width:none;flex:1 1 calc(50% - 4px)}}
@@ -2261,6 +2288,26 @@ a.gm-go{text-decoration:none}
 .score-bar{position:relative;height:8px;margin-top:6px;border-radius:99px;background:var(--brand-soft)}
 .score-bar i{display:block;height:100%;border-radius:99px;background:var(--brand)}
 .score-bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
-.score-secs{list-style:none;margin:8px 0 0;padding:0}
-.score-secs a{display:flex;gap:8px;padding:5px 0;font-size:13px;color:inherit;text-decoration:none}
-.score-secs a:hover{color:var(--brand-ink)}
+.toc-pct{flex:none;min-width:38px;font-size:14px;font-weight:650;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.toc-pct:empty{display:none}
+.toc-pct.score-ok{color:var(--ok)}
+/* photos of a course and of its lessons */
+.cover img,.pic-btn>img,.lr-thumb img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.cover:has(img){overflow:hidden;background:var(--surface-2)}
+.course-head{display:flex;align-items:center;gap:20px;margin-bottom:20px}
+.course-head .page-head{flex:1;min-width:0;margin-bottom:0}
+.pic-btn{position:relative;flex:none;padding:0;border:0;background:none;border-radius:var(--r-lg)}
+.pic-btn.course .cover{width:120px;height:120px}
+.pic-btn.lesson{display:block;width:64px;height:64px;border-radius:12px;background:var(--surface-2)}
+.pic-cam{position:absolute;right:-6px;bottom:-6px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--surface);color:var(--primary);border:1px solid var(--line);box-shadow:var(--sh-1)}
+.pic-btn.lesson .pic-cam{right:0;bottom:0;width:100%;height:100%;border-radius:inherit;background:none;border:1.5px dashed var(--line-2);box-shadow:none;color:var(--muted)}
+.pic-btn.lesson img+.pic-cam{opacity:0;border:0;color:#fff;background:rgba(33,20,58,.45);transition:opacity .15s}
+.pic-btn.lesson:is(:hover,:focus-visible) img+.pic-cam{opacity:1}
+.lr-thumb img{position:absolute;inset:0}
+@media(max-width:720px){.course-head{align-items:flex-start;gap:14px}.pic-btn.course .cover{width:84px;height:84px}.pic-btn.lesson{width:52px;height:52px;align-self:flex-start;margin-top:2px}.lesson-row:not(.mobile-summary)>.pic-btn+.grow{flex:1 1 0;min-width:calc(100% - 60px)}
+  .lesson-row:has(>.pic-btn){position:relative}.lesson-row:has(>.pic-btn)>.num{position:absolute;left:6px;top:6px;z-index:1;width:24px;height:24px;font-size:12px;border-radius:50%;border:1px solid var(--line)}
+  .lesson-row>.pic-btn+.grow .seg button{padding-inline:8px}}
+.cls .cover:has(img){width:64px;height:64px;border-radius:12px}
+/* a chosen word that is being checked; a wrong one that has already shaken */
+.gap-trigger.is-wait{cursor:progress}
+.gap-trigger.is-still{animation:none}

@@ -13,8 +13,7 @@ function scoreLoad() {
   const key = lscKey(), { cid, l } = LP;
   return scoreBusy = Cloud.lessonScore(cid, l.id).then(now => {
     const before = LSC[key]; LSC[key] = now;
-    const box = lscKey() === key && $('#lesson-progress');
-    if (box) { box.outerHTML = lessonProgressHtml(); lionMount(); }
+    if (lscKey() === key) lessonProgressPaint();
     if (before && !before.passed && now.passed && now.need) { toast('Нужный процент набран — урок пройден', 'ok'); Cloud.refresh().then(() => render()).catch(() => {}); }
   }).catch(() => {}).finally(() => { scoreBusy = null; if (scoreAgain) { scoreAgain = false; scoreLoad(); } });
 }
@@ -25,8 +24,17 @@ function scoreHtml() {
   const pct = scorePct([s.got, s.total]);
   return `<div class="score-box"><div class="row"><span class="small b grow">Результат урока</span><b class="${scoreLow(s) ? '' : 'score-ok'}">${pct}%</b></div>
     <div class="score-bar"><i style="width:${pct}%"></i><u style="left:${s.need}%"></u></div>
-    <div class="xs muted mt-s">${s.passed ? 'Урок пройден' : scoreLow(s) ? `Для следующего урока нужно ${s.need}%` : 'Осталось сдать итоговый тест'}</div>
-    <ul class="score-secs">${LP.l.sections.map((sec, i) => { const p = secPoints(sec, s); return p[1] ? `<li><a href="#/s/lesson/${LP.cid}/${LP.l.id}?s=${i}"><span class="grow">${esc(sec.title)}</span><b>${scorePct(p)}%</b></a></li>` : ''; }).join('')}</ul></div>`;
+    <div class="xs muted mt-s">${s.passed ? 'Урок пройден' : scoreLow(s) ? `Для следующего урока нужно ${s.need}%` : 'Осталось сдать итоговый тест'}</div></div>`;
+}
+// The percent of every section stands in the list of sections; a section without checked tasks has none.
+function secPct(i) {
+  const s = LSC[lscKey()], sec = LP?.l.sections[i]; if (!s?.need || !s.total || !sec) return '';
+  const p = secPoints(sec, s); return p[1] ? scorePct(p) + '%' : '';
+}
+function lessonProgressPaint() {
+  const box = $('#lesson-progress'); if (!box) return;
+  box.outerHTML = lessonProgressHtml(); lionMount();
+  $$('[data-sec-pct]').forEach(el => { el.textContent = secPct(+el.dataset.secPct); el.classList.toggle('score-ok', el.textContent === '100%'); });
 }
 // The lesson cannot be finished yet: where the points were lost.
 function scoreLowDialog({ lesson, classroom }, s) {
@@ -57,7 +65,7 @@ function lessonRow(c, x, u) {
   const pct = x.done && !x.stats?.total ? 100 : x.stats && href ? x.stats.pct : 0;
   const end = x.done ? `<span class="lr-done" aria-label="Пройден">${I('check', 's16')}</span>` : href ? `<span class="lr-go">${I('right', 's20')}</span>` : `<span class="lr-lock" aria-label="Закрыт">${I('lock', 's16')}</span>`;
   const sub = x.final ? `Урок ${x.i + 1} · итоговый тест` : `Урок ${x.i + 1} · ${esc(c.title)}`;
-  const inner = `<span class="lr-thumb" style="background-image:url(media/ui/lesson-${LESSON_ART[x.i % LESSON_ART.length]}.jpg)"><span class="lr-play">${I('play', 's16')}</span></span>
+  const inner = `<span class="lr-thumb" ${c.pics?.[x.cl.id] ? '' : `style="background-image:url(media/ui/lesson-${LESSON_ART[x.i % LESSON_ART.length]}.jpg)"`}>${c.pics?.[x.cl.id] ? `<img src="${esc(c.pics[x.cl.id])}" alt="" loading="lazy" draggable="false">` : ''}<span class="lr-play">${I('play', 's16')}</span></span>
     <span class="lr-text"><b>${esc(lessonTitle(x.cl))}</b><span>${sub}</span></span>
     <span class="lr-meter"><span class="bar" role="progressbar" aria-label="Выполнено" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span><b>${pct}%</b></span>${end}`;
   return href ? `<a class="ll-row is-${x.status}" href="${href}">${inner}</a>` : `<div class="ll-row is-${x.status}">${inner}</div>`;

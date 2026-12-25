@@ -47,13 +47,15 @@ function cloudExercise(original) {
     data.items = data.items.map(({ img, w }) => { equal('p', bank.map((word, i) => norm(word) === norm(w) ? i : -1).filter(i => i >= 0), 'member'); return { img }; });
   } else if (ex.type === 'pic_input' || ex.type === 'pic_select') {
     const pick = ex.type === 'pic_select';
-    if (pick) { const words = picWords(original); data.opts = shuffle(words, ex.id, false).map(i => words[i]); }
+    // Pages opened before r89 know only the common list, so it is always there and holds everything.
+    if (pick) { const words = uniqWords([...picWords(original), ...original.data.items.flatMap(x => x.o || [])]); data.opts = shuffle(words, ex.id, false).map(i => words[i]); }
     data.items = data.items.map(({ img }, i) => {
       const key = T[ex.type].answers(original, i);
       equal('g', key.list.map(norm), 'text');
       rules.at(-1).show = key.show;
       if (key.tries === 2) rules.at(-1).tries = 2;
-      return { img };
+      const own = pick && original.data.items[i].o?.length ? picOpts(original, i) : null;
+      return own ? { img, opts: shuffle(own, ex.id + i, false).map(n => own[n]) } : { img };
     });
   } else if (ex.type === 'match') {
     const right = shuffle(data.pairs, ex.id);

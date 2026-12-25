@@ -47,6 +47,10 @@ function courseApply() {
       if (!mine.own) { mine.mode = lessonMode(x); mine.open = mine.mode === 'open'; }
       return mine;
     });
+    if (m.img) c.img = m.img; else delete c.img;
+    // The photo of a lesson is kept in the lesson; the group carries the list, so a student sees it on a closed lesson too.
+    const pics = Object.fromEntries(m.lessons.filter(x => S.lessons[x.id].img).map(x => [x.id, S.lessons[x.id].img]));
+    if (Object.keys(pics).length) c.pics = pics; else delete c.pics;
     if (m.stages && Object.keys(m.stages).length) c.stages = { ...m.stages }; else delete c.stages;
     const need = c.pass ?? m.pass; if (need == null) delete c.need; else c.need = need;   // the database reads only this one
   }
@@ -70,6 +74,30 @@ const curatorName = c => c.curator ? c.curator.name || c.curator.email : '';
 const curatorBadge = c => c.curator
   ? `<span class="badge brand">${I('user')} <span>Куратор</span>: <span translate="no">${esc(curatorName(c))}</span></span>${c.curator.id ? '' : '<span class="badge warn">Ждём регистрации</span>'}<button class="btn xs ghost" data-act="cur-set" data-c="${c.id}">Сменить</button>`
   : `<button class="btn sm cur-add" data-act="cur-set" data-c="${c.id}">${I('plus', 's16')} Назначить куратора</button>`;
+
+/* ---------- photos of a course and of its lessons ---------- */
+const photoOf = (kind, id) => kind === 'course' ? course(id) : S.lessons[id];
+const photoBtn = (kind, x) => `<button type="button" class="pic-btn ${kind}" data-act="photo" data-k="${kind}" data-id="${x.id}" aria-label="${kind === 'course' ? 'Фото курса' : 'Фото урока'}" title="${x.img ? 'Изменить фото' : 'Добавить фото'}">${kind === 'course' ? coverEl(x, 'lg') : x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy" draggable="false">` : ''}<span class="pic-cam">${I('camera', 's16')}</span></button>`;
+let photoInput = null;   // kept here: Safari forgets an input nobody holds
+function photoPick(kind, id) {
+  photoInput = document.createElement('input'); photoInput.type = 'file'; photoInput.accept = 'image/*';
+  photoInput.onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    if (!file.type.startsWith('image/')) { toast('Это не картинка', 'err'); return; }
+    try {
+      const data = await readImage(file, 640);
+      if (LL_CLOUD) toast('Загружаем фото…');
+      const img = LL_CLOUD ? await Cloud.upload('lesson-media', await dataUrlBlob(data), 'jpg') : data;
+      const x = photoOf(kind, id); if (!x) return;
+      x.img = img; save(); render(); toast('Фото сохранено', 'ok');
+    } catch (err) { toast(err?.code ? 'Не удалось загрузить картинку: ' + cloudError(err) : 'Не удалось прочитать файл', 'err'); }
+  };
+  photoInput.click();
+}
+const photoDrop = (kind, id) => { const x = photoOf(kind, id); if (!x) return; delete x.img; save(); render(); toast('Фото убрано'); };
+const photoMenu = (kind, id) => photoOf(kind, id)?.img
+  ? [{ icon: 'camera', label: 'Заменить фото', do: () => photoPick(kind, id) }, { icon: 'x', label: 'Убрать фото', do: () => photoDrop(kind, id) }]
+  : [{ icon: 'camera', label: 'Добавить фото', do: () => photoPick(kind, id) }];
 
 /* ---------- pages: courses and their groups ---------- */
 // A curator who is not in a group yet sees this instead of empty pages.
@@ -99,7 +127,7 @@ function viewCourse(id, q = {}) {
   const m = course(id);
   if (!m) return emptyBox('inbox', 'Курс не найден', 'Возможно, его удалили.', '<a class="btn mt" href="#/t/classes">К курсам</a>');
   const all = courseGroups(id), list = groupsFound(all), tab = ['lessons', 'reviews'].includes(q.tab) ? q.tab : 'groups', add = `<button class="btn primary" data-act="class-new" data-c="${id}">${I('plus', 's16')} Новая группа</button>`;
-  const head = `${crumbs([['Курсы', '#/t/classes'], [m.title]])}<div class="page-head"><div><div class="row"><h1 translate="no">${esc(m.title)}</h1><button class="btn icon sm ghost" data-act="course-edit" data-c="${id}" aria-label="Изменить курс" title="Изменить курс">${I('edit')}</button><button class="btn icon sm ghost" data-act="course-del" data-c="${id}" aria-label="Удалить курс" title="Удалить курс">${I('trash')}</button></div><p>Уроки одни для всех групп курса. Измените урок — он изменится у всех.</p></div><div class="actions">${add}</div></div>
+  const head = `${crumbs([['Курсы', '#/t/classes'], [m.title]])}<div class="course-head">${photoBtn('course', m)}<div class="page-head"><div><div class="row"><h1 translate="no">${esc(m.title)}</h1><button class="btn icon sm ghost" data-act="course-edit" data-c="${id}" aria-label="Изменить курс" title="Изменить курс">${I('edit')}</button><button class="btn icon sm ghost" data-act="course-del" data-c="${id}" aria-label="Удалить курс" title="Удалить курс">${I('trash')}</button></div><p>Уроки одни для всех групп курса. Измените урок — он изменится у всех.</p></div><div class="actions">${add}</div></div></div>
     <div class="tabs" role="tablist">${[['groups', 'users', 'Группы', all.length], ['lessons', 'book', 'Уроки', m.lessons.length], ...(LL_CLOUD ? [['reviews', 'msg', 'Отзывы', null]] : [])].map(([k, ic, l, n]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/t/course/${id}?tab=${k}" role="tab">${I(ic, 's16')} <span>${l}</span>${n === null ? '' : ` <span class="badge">${n}</span>`}</a>`).join('')}</div>`;
   if (tab === 'reviews') return head + courseReviews(id);
   if (tab === 'groups') return head + groupSearch(all) + (list.length ? groupRows(list) : emptyBox('cap', all.length ? 'Ничего не нашлось' : 'Пока нет групп', 'Создайте группу, назначьте куратора и добавьте студентов по email.', add.replace('btn primary', 'btn sm primary mt')));
@@ -107,7 +135,7 @@ function viewCourse(id, q = {}) {
   return `${head}${needCard('course', m)}<div class="card"><div class="card-head"><h2>Уроки курса</h2><button class="btn sm" ${more}</div>
     ${m.lessons.length ? `<div class="sort-list" data-kind="cls" data-id="${id}">${m.lessons.map((x, i) => {
       const l = lessonOf(x.id), fx = finalExOf(l), mark = stageMark(m, x.id), own = all.filter(c => c.lessons.find(y => y.id === x.id)?.own).length;
-      return `${mark === null ? '' : `<div class="path-stage" data-key="h:${x.id}"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span><button class="btn icon sm ghost" data-act="cl-stage" data-c="${id}" data-l="${x.id}" aria-label="Изменить раздел" title="Изменить раздел">${I('edit', 's16')}</button></div>`}<div class="lesson-row" data-key="l:${x.id}"><span class="num">${i + 1}</span><div class="grow"><div class="b" translate="no">${esc(l.title)}</div>${fx || own ? `<div class="row wrap gap-s mt-s">${fx ? `<span class="badge">${I('award')} Итоговый тест · от ${finalPass(fx)} из ${finalCount(fx)}</span>` : ''}${own ? `<span class="badge brand">Своя настройка в группах: ${own}</span>` : ''}</div>` : ''}${modeButtons('course-mode', id, x.id, lessonMode(x))}</div>
+      return `${mark === null ? '' : `<div class="path-stage" data-key="h:${x.id}"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span><button class="btn icon sm ghost" data-act="cl-stage" data-c="${id}" data-l="${x.id}" aria-label="Изменить раздел" title="Изменить раздел">${I('edit', 's16')}</button></div>`}<div class="lesson-row" data-key="l:${x.id}"><span class="num">${i + 1}</span>${photoBtn('lesson', l)}<div class="grow"><div class="b" translate="no">${esc(l.title)}</div>${fx || own ? `<div class="row wrap gap-s mt-s">${fx ? `<span class="badge">${I('award')} Итоговый тест · от ${finalPass(fx)} из ${finalCount(fx)}</span>` : ''}${own ? `<span class="badge brand">Своя настройка в группах: ${own}</span>` : ''}</div>` : ''}${modeButtons('course-mode', id, x.id, lessonMode(x))}</div>
         <a class="btn sm" href="#/t/lesson/${x.id}">${I('edit', 's16')} Редактировать</a>
         <button class="btn icon sm ghost" data-act="course-menu" data-c="${id}" data-l="${x.id}" aria-label="Действия с уроком">${I('more')}</button></div>`;
     }).join('')}</div><p class="hint mt">Чтобы изменить порядок, перетащите урок мышкой. На телефоне подержите палец на уроке и потяните.</p>` : emptyBox('book', 'В курсе пока нет уроков', 'Добавьте уроки из материалов.', `<button class="btn primary mt" ${more}`)}
@@ -199,7 +227,7 @@ function viewClass(cid, q) {
       const mode = lessonMode(cl), fx = finalExOf(l), mark = stageMark(c, cl.id);
       const won = fx ? c.students.filter(sid => finalStatus(cid, cl.id, sid).passed).length : 0;
       const opened = c.students.filter(sid => lessonOpenFor(c, cl, sid)).length;
-      return `${mark === null ? '' : `<div class="path-stage"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span></div>`}<div class="lesson-row"><span class="num ${cl.passed ? 'ok' : ''}">${cl.passed ? I('check', 's16') : i + 1}</span><div class="grow"><div class="b" translate="no">${esc(l.title)}</div><div class="row wrap gap-s mt-s">${edit ? '' : modeBadge(mode)}${mode === 'auto' && c.students.length ? `<span class="badge">${I('users')} Открыт ${opened} из ${c.students.length}</span>` : ''}${fx ? `<button class="badge brand badge-btn" data-act="cl-people" data-c="${cid}" data-l="${cl.id}">${I('award')} Итоговый тест: сдали ${won} из ${c.students.length}</button>` : ''}${opened && c.students.length ? `<span class="badge brand">Выполнено ${avg}%</span>` : ''}${reviewBadge(cid, cl.id)}${wait ? `<span class="badge warn">${I('msg')} ${wait} ${plural(wait, 'новый ответ', 'новых ответа', 'новых ответов')}</span>` : ''}${cl.passed ? `<span class="badge ok">${I('check')} Пройден</span>` : ''}</div>${edit ? modeButtons('cl-mode', cid, cl.id, mode) : ''}${edit && cl.own ? `<div class="row wrap gap-s mt-s"><span class="badge brand">Своя настройка</span><button class="btn xs ghost" data-act="cl-follow" data-c="${cid}" data-l="${cl.id}">Вернуть как в курсе</button></div>` : ''}</div>
+      return `${mark === null ? '' : `<div class="path-stage"><span class="xs muted">Раздел</span><span class="b" translate="no">${esc(mark || '—')}</span></div>`}<div class="lesson-row"><span class="num ${cl.passed ? 'ok' : ''}">${cl.passed ? I('check', 's16') : i + 1}</span>${c.pics ? `<span class="pic-btn lesson">${c.pics[cl.id] ? `<img src="${esc(c.pics[cl.id])}" alt="" loading="lazy">` : ''}</span>` : ''}<div class="grow"><div class="b" translate="no">${esc(l.title)}</div><div class="row wrap gap-s mt-s">${edit ? '' : modeBadge(mode)}${mode === 'auto' && c.students.length ? `<span class="badge">${I('users')} Открыт ${opened} из ${c.students.length}</span>` : ''}${fx ? `<button class="badge brand badge-btn" data-act="cl-people" data-c="${cid}" data-l="${cl.id}">${I('award')} Итоговый тест: сдали ${won} из ${c.students.length}</button>` : ''}${opened && c.students.length ? `<span class="badge brand">Выполнено ${avg}%</span>` : ''}${reviewBadge(cid, cl.id)}${wait ? `<span class="badge warn">${I('msg')} ${wait} ${plural(wait, 'новый ответ', 'новых ответа', 'новых ответов')}</span>` : ''}${cl.passed ? `<span class="badge ok">${I('check')} Пройден</span>` : ''}</div>${edit ? modeButtons('cl-mode', cid, cl.id, mode) : ''}${edit && cl.own ? `<div class="row wrap gap-s mt-s"><span class="badge brand">Своя настройка</span><button class="btn xs ghost" data-act="cl-follow" data-c="${cid}" data-l="${cl.id}">Вернуть как в курсе</button></div>` : ''}</div>
         <a class="btn sm" href="#/t/view/${cid}/${cl.id}">${I('eye', 's16')} Ответы</a>${edit ? `<button class="btn icon sm ghost" data-act="cl-menu" data-c="${cid}" data-l="${cl.id}" aria-label="Действия с уроком">${I('more')}</button>` : ''}</div>`;
     }).join('') || emptyBox('book', 'Уроков пока нет', edit ? 'Добавьте уроки в курс — они появятся во всех его группах.' : 'Админ добавит уроки, и они появятся здесь.')}
     ${edit ? '<p class="hint mt">Доступ, который вы выберете здесь, действует только для этой группы. «По прогрессу» — урок откроется студенту, когда он пройдёт предыдущий. Нужный процент меняется в настройках группы или курса.</p>' : ''}</div>`;
@@ -405,6 +433,7 @@ const ROLEACT = {
   'inv-make': el => accDo(async () => { await Cloud.inviteMake(el.dataset.k, el.dataset.c || ''); }, 'Ссылка готова: скопируйте её и отправьте'),
   'inv-off': el => confirmBox('Отключить ссылку?', 'По ней больше нельзя будет зарегистрироваться.', 'Отключить', () => accDo(() => Cloud.inviteOff(el.dataset.k, el.dataset.c || ''), 'Ссылка отключена'), true),
   'inv-copy': el => { const l = inviteOf(el.dataset.k, el.dataset.c || ''); if (l) inviteCopy(l); },
+  'photo': el => { const { k, id } = el.dataset; if (photoOf(k, id)?.img) openMenu(el, photoMenu(k, id)); else photoPick(k, id); },
   'course-new': () => courseModal(),
   'course-edit': el => courseModal(course(el.dataset.c)),
   'course-del': el => {
@@ -426,6 +455,7 @@ const ROLEACT = {
     const k = el.dataset.c, m = course(k), i = m.lessons.findIndex(x => x.id === el.dataset.l), id = el.dataset.l;
     openMenu(el, [
       { icon: 'edit', label: 'Редактировать урок', do: () => location.hash = '#/t/lesson/' + id },
+      ...photoMenu('lesson', id),
       { icon: 'sortList', label: stageMark(m, id) === null ? 'Начать новый раздел' : 'Изменить раздел', do: () => stageModal(k, id) },
       ...(lsortCan('cls', m, id, -1) ? [{ icon: 'up', label: 'Переместить выше', do: () => lsortStep('cls', k, id, -1) }] : []),
       ...(lsortCan('cls', m, id, 1) ? [{ icon: 'down', label: 'Переместить ниже', do: () => lsortStep('cls', k, id, 1) }] : []),

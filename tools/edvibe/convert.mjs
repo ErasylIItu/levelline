@@ -1,3 +1,4 @@
+import { picAnswer } from './join-pics.mjs';
 // Edvibe lesson dump -> Level Line lesson, with formatting (tags of rich.js), link buttons and picture words.
 // Usage (from tools/edvibe): node convert.mjs key [key...]  (reads data/<key>.json + data/media-map.json, writes data/<key>-v2.json)
 import fs from 'node:fs';
@@ -148,7 +149,7 @@ function convert(x, where, skipped) {
     case 15: add('order_sentence', title, { items: (jd.QuestionWithCodingTexts || []).map(q => plain(q.Text.split('/').join(' '))) }); break;
     case 17: { const w = jd.MappingImageByDrag.Text.split('/').map(one); add('pic_drag', title, { items: pics().map((p, i) => ({ img: M(p.Url), w: w[i] })) }); break; }
     case 38: add('pic_drag', title, { items: pics().map((p, i) => ({ img: M(p.Url), w: one(jd.ImageInputCorrectWord.Items[i].Text) })) }); break;
-    case 39: pics().forEach((p, i) => add('image', i ? '' : title, { url: M(p.Url), caption: String(i + 1) })); add('gap_select', '', { text: jd.ImageSelectCorrectWord.Items.map((q, i) => `${i + 1}. [${q.Text}]`).join('\n') }); break;
+    case 39: add('pic_select', title, { items: pics().map((p, i) => ({ img: M(p.Url), ...picAnswer(jd.ImageSelectCorrectWord.Items[i].Text) })) }); break;
     case 19: add('columns', title, { cols: jd.GroupWordsByColumns.Items.map(c => ({ name: one(c.Group), words: c.Words.split('/').map(one).filter(Boolean) })) }); break;
     case 23: add('unscramble', title, { items: jd.BuildWordFromLetters.map(w => ({ w: one(w.Word), hint: one(w.Tip) })) }); break;
     case 37: add('order_text', title, { lines: jd.SentencesInCorrectOrder.Items.map(s => one(s.Text)) }); break;

@@ -106,9 +106,9 @@ T.gap_select = {
     const fx = richReader(), body = parseGaps(ex.data.text).map(p => {
       if (p.t === 'txt') return fx.text(p.v);
       const g = gaps[p.i] || {}, done = live && (g.ok || g.shown);
-      const wrong = live && flash?.g === p.i ? flash.v : null;
-      const selected = wrong ?? (live ? (done ? vals[p.i] ?? '' : '') : st.d.g?.[p.i] || '');
-      const open = st.inter && !done;
+      const wait = live ? GTP[st.k]?.[p.i] : null, wrong = live && wait == null && flash?.g === p.i ? flash.v : null;
+      const selected = wait ?? wrong ?? (live ? (done ? vals[p.i] ?? '' : '') : st.d.g?.[p.i] || '');
+      const open = st.inter && !done && wait == null;
       const id = `gap-options-${st.k}-${p.i}`;
       const options = selOpts(p.raw), tries = gapTries(p.raw), longest = Math.min(24, Math.max(2, ...options.map(o => o.t.length)));
       const menuItems = shuffle(options, ex.id + p.i, false).map(index => {
@@ -117,7 +117,7 @@ T.gap_select = {
       }).join('');
       const menu = open ? `<span class="gap-menu" id="${esc(id)}" popover="auto" role="group" aria-label="Варианты для пропуска ${p.i + 1}">${menuItems}${!live && selected ? `<button type="button" class="gap-choice gap-clear" data-act="gap-choice" data-gap="${p.i}" data-word="">${I('x', 's16')} Сбросить выбор</button>` : ''}</span>` : '';
       const answer = !live && st.reveal && !st.res?.[p.i] ? `<span class="right-ans">${esc(selCorrect(p.raw))}</span>` : '';
-      const state = live ? (wrong != null ? 'bad' : g.shown ? 'shown' : g.ok ? 'ok' : '') : cls(st.res, p.i);
+      const state = live ? (wait != null ? 'is-wait' : wrong != null ? 'bad' : g.shown ? 'shown' : g.ok ? 'ok' : '') : cls(st.res, p.i);
       const icon = open ? I('down', 's16') : live ? (g.ok ? I('check', 's16') : '') : st.res ? I(st.res[p.i] ? 'check' : 'x', 's16') : '';
       const trigger = `<button type="button" class="gap-trigger ${state} ${selected ? 'is-filled' : 'is-empty'}" data-gap-trigger="${p.i}" ${open ? `popovertarget="${esc(id)}"` : 'disabled'} aria-label="Пропуск ${p.i + 1}${selected ? ': ' + esc(selected) : ''}${g.err ? `, ошибок ${g.err} из ${tries}` : ''}" ${g.shown ? 'title="Показан правильный ответ"' : ''}><span>${esc(selected)}</span>${icon}</button>`;
       return fx.wrap(live ? `<span class="dg-slot"><span class="gap-picker" style="--gap-ch:${longest}">${trigger}${menu}</span>${gapDots(g, tries)}</span>` : `<span class="gap-picker" style="--gap-ch:${longest}">${trigger}${menu}</span>${answer}`);
@@ -190,16 +190,17 @@ T.pic_drag = {
     return `${st.inter ? `<p class="hint drag-hint">Перетащите слово под картинку или нажмите на слово, затем на поле. На каждую картинку 3 попытки.</p><div class="bank drag-bank pic-bank" role="group" aria-label="Слова">${tiles}</div>` : ''}<div class="gap-text pic-grid">${cards}</div>`;
   },
   eval: (ex, d) => { const bank = wordBank(ex); return ex.data.items.map((x, i) => d.p?.[i] != null && norm(bank[d.p[i]]) === norm(x.w)); },
-  editor: ex => {
+  editor: (ex, own) => {
     const items = ex.data.items || [];
     return `<span class="label">Картинки и слова</span><input type="hidden" name="items" value="${esc(JSON.stringify(items))}">
-      <div class="pic-edit">${items.map((x, i) => `<div class="pic-edit-row"><img src="${esc(x.img)}" alt="Картинка ${i + 1}"><input class="input pic-w" data-i="${i}" value="${esc(x.w || '')}" placeholder="Слово к картинке" aria-label="Слово к картинке ${i + 1}" autocomplete="off"><button type="button" class="btn icon sm ghost" data-act="pic-del" data-i="${i}" aria-label="Удалить картинку ${i + 1}">${I('trash', 's16')}</button></div>`).join('')}</div>
+      <div class="pic-edit">${own && items.length ? '<div class="pic-edit-row pic-edit-head" aria-hidden="true"><span>Правильный ответ</span><span>Другие варианты</span></div>' : ''}${items.map((x, i) => `<div class="pic-edit-row"><img src="${esc(x.img)}" alt="Картинка ${i + 1}"><input class="input pic-w" data-i="${i}" value="${esc(x.w || '')}" placeholder="${own ? 'Правильный ответ' : 'Слово к картинке'}" aria-label="Слово к картинке ${i + 1}" autocomplete="off">${own ? `<input class="input pic-o" data-i="${i}" value="${esc((x.o || []).join(' / '))}" placeholder="Другие варианты: a / an" aria-label="Другие варианты к картинке ${i + 1}" autocomplete="off">` : ''}<button type="button" class="btn icon sm ghost" data-act="pic-del" data-i="${i}" aria-label="Удалить картинку ${i + 1}">${I('trash', 's16')}</button></div>`).join('')}</div>
       <div class="row mt-s"><label class="btn sm">${I('upload', 's16')} Загрузить картинки<input type="file" accept="image/*" multiple data-upload-pics hidden></label></div>
       <div class="hint">Можно выбрать сразу несколько картинок, до ${PIC_MAX}. Рядом с каждой напишите слово или короткую фразу: студент увидит слова вперемешку.</div>`;
   },
   read: f => {
     let items = []; try { items = JSON.parse(f.items.value || '[]'); } catch {}
     $$('.pic-w', f).forEach(el => { if (items[+el.dataset.i]) items[+el.dataset.i].w = el.value; });
+    $$('.pic-o', f).forEach(el => { const x = items[+el.dataset.i], o = uniqWords(el.value.split('/')); if (x) { if (o.length) x.o = o; else delete x.o; } });
     return { items };
   },
 };
@@ -227,13 +228,18 @@ const tfValue = v => v === '2' ? 'ns' : v === '1';
 /* Pictures where the word is typed or chosen from a list. Checked picture by picture, like the gaps; the editor is the one of T.pic_drag. */
 const PIC_TYPES = ['pic_drag', 'pic_input', 'pic_select'];
 const picWords = ex => ex.data.opts || [...new Map(ex.data.items.map(x => String(x.w || '').trim()).filter(Boolean).map(w => [norm(w), w])).values()];
-const picTries = ex => ex.type === 'pic_select' && picWords(ex).length === 2 ? 2 : DG_MAX;
+// The list of one picture: its own answers (data.items[i].o, written by the teacher; opts is the public copy without a mark), else the words of all pictures.
+const uniqWords = list => [...new Map(list.map(w => String(w || '').trim()).filter(Boolean).map(w => [norm(w), w])).values()];
+const picOpts = (ex, i) => { const x = ex.data.items[i]; return x.opts || (x.o?.length ? uniqWords([x.w, ...x.o]) : picWords(ex)); };
+const picTries = (ex, i) => ex.type === 'pic_select' && picOpts(ex, i).length === 2 ? 2 : DG_MAX;
 const picGrid = (ex, st, field) => {
-  const gaps = st.A?.gaps || [], vals = st.A?.v?.g || {}, flash = GTF[st.k], tries = picTries(ex);
+  const gaps = st.A?.gaps || [], vals = st.A?.v?.g || {}, flash = GTF[st.k];
   return `<div class="gap-text is-live pic-grid">${ex.data.items.map((x, i) => {
-    const g = gaps[i] || {}, done = g.ok || g.shown, wrong = flash?.g === i && (!done || flash.v != null);
+    const g = gaps[i] || {}, tries = picTries(ex, i), done = g.ok || g.shown, wait = GTP[st.k]?.[i];
+    // The wrong word chosen from a list stays red until another one is chosen; it shakes only at first (flash).
+    const flashed = flash?.g === i && (!done || flash.v != null), stays = ex.type === 'pic_select' && !done && !!g.err && !!st.d.g?.[i], wrong = wait == null && (flashed || stays);
     const label = `Картинка ${i + 1}${g.shown ? `: показан ответ ${vals[i] ?? ''}` : ''}${g.err ? `, ошибок ${g.err} из ${tries}` : ''}`;
-    const slot = field({ i, done, open: st.inter && !done, value: done ? vals[i] ?? '' : '', wrong, flash, label, state: wrong ? 'bad' : g.shown ? 'shown' : g.ok ? 'ok' : '', title: g.shown ? 'title="Показан правильный ответ"' : '' });
+    const slot = field({ i, done, open: st.inter && !done && wait == null, value: done ? vals[i] ?? '' : '', wrong, wait, word: flashed ? flash.v : st.d.g?.[i], label, state: wait != null ? 'is-wait' : wrong ? flashed ? 'bad' : 'bad is-still' : g.shown ? 'shown' : g.ok ? 'ok' : '', title: g.shown ? 'title="Показан правильный ответ"' : '' });
     const hint = !done && st.reveal && x.w ? `<span class="right-ans">${esc(ex.type === 'pic_input' ? x.w.split('/')[0].trim() : x.w)}</span>` : '';
     return `<div class="pic-card"><img src="${esc(x.img)}" alt="Картинка ${i + 1}" loading="lazy" draggable="false"><div class="pic-slot">${slot}${gapDots(g, tries)}</div>${hint}</div>`;
   }).join('')}</div>`;
@@ -253,17 +259,19 @@ T.pic_select = {
   def: T.pic_drag.def, parts: T.pic_drag.parts, read: T.pic_drag.read,
   render: (ex, st) => {
     if (!ex.data.items.length) return T.pic_drag.render(ex, st);
-    const words = picWords(ex);
-    return (st.inter ? `<p class="hint drag-hint">${picTries(ex) === 2 ? 'Выберите слово для каждой картинки. На каждую картинку 2 попытки.' : 'Выберите слово для каждой картинки. На каждую картинку 3 попытки.'}</p>` : '')
+    // The dots next to the fields show the tries, so the sentence is only for screen readers.
+    const twos = ex.data.items.filter((_, i) => picTries(ex, i) === 2).length;
+    return (st.inter ? `<p class="sr">${!twos ? 'Выберите слово для каждой картинки. На каждую картинку 3 попытки.' : twos === ex.data.items.length ? 'Выберите слово для каждой картинки. На каждую картинку 2 попытки.' : 'Выберите слово для каждой картинки.'}</p>` : '')
       + picGrid(ex, st, c => {
-        const shown = c.wrong ? c.flash.v ?? '' : c.value, id = `pic-options-${st.k}-${c.i}`;
+        // Between the tries the wrong word stays in its field in a red frame, as in Edvibe.
+        const shown = c.wait ?? (c.wrong || c.open ? c.word ?? '' : c.value), id = `pic-options-${st.k}-${c.i}`, words = picOpts(ex, c.i);
         const menu = c.open ? `<span class="gap-menu" id="${esc(id)}" popover="auto" role="group" aria-label="Варианты для картинки ${c.i + 1}">${shuffle(words, ex.id + c.i, false).map(n => `<button type="button" class="gap-choice" data-act="gap-choice" data-gap="${c.i}" data-word="${esc(words[n])}"><span>${esc(words[n])}</span></button>`).join('')}</span>` : '';
         return `<span class="gap-picker"><button type="button" class="gap-trigger ${c.state} ${shown ? 'is-filled' : 'is-empty'}" data-gap-trigger="${c.i}" ${c.open ? `popovertarget="${esc(id)}"` : 'disabled'} aria-label="${esc(c.label)}" ${c.title}><span>${esc(shown)}</span>${c.open ? I('down', 's16') : c.state === 'ok' ? I('check', 's16') : ''}</button>${menu}</span>`;
       });
   },
   eval: (ex, d) => ex.data.items.map((x, i) => !!d.g?.[i] && loose(d.g[i]) === loose(x.w)),
-  answers: (ex, i) => { const w = String(ex.data.items[i].w || '').trim(); return { list: [w], free: false, show: w, tries: picTries(ex) }; },
-  editor: ex => T.pic_drag.editor(ex).replace('студент увидит слова вперемешку.', 'студент выберет нужное из списка всех слов.'),
+  answers: (ex, i) => { const w = String(ex.data.items[i].w || '').trim(); return { list: [w], free: false, show: w, tries: picTries(ex, i) }; },
+  editor: ex => T.pic_drag.editor(ex, true).replace('Рядом с каждой напишите слово или короткую фразу: студент увидит слова вперемешку.', 'Рядом с каждой напишите правильный ответ. Второе поле можно оставить пустым: тогда студент выбирает из ответов всех картинок. Свои варианты пишите через «/».'),
 };
 T.truefalse = {
   label: 'Верно / неверно', icon: 'toggle', auto: true, instant: true,
@@ -668,6 +676,7 @@ function renderEx(ex, ctx, num) {
   }
   const tools = ctx.tools ? `<div class="ex-tools">${ctx.tools(ex)}</div>` : '';
   const top = t.noHead ? (tools || ex.hidden ? `<div class="ex-top">${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто от студентов</span>` : ''}${tools}</div>` : '')
+    : PIC_TYPES.includes(ex.type) && ex.title ? `<div class="ex-top pic-top"><span class="ex-num">${num}</span><h3>${richText(ex.title)}</h3>${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>`
     : `<div class="ex-top"><span class="ex-num">${num}</span><span class="ex-type">${I(t.icon)}${esc(t.label)}</span>${isFinalTest(ex) ? `<span class="badge brand">${I('award')} Итоговый тест</span>` : ''}${ex.hidden ? `<span class="badge">${I('eyeoff')} Скрыто</span>` : ''}${tools}</div>${ex.title ? `<h3>${richText(ex.title)}</h3>` : ''}`;
   let foot = '';
   const A = st.A;
@@ -730,7 +739,36 @@ function testSolLoad(k, ex, ctx) {
 }
 function refreshEx(k) {
   const r = REG[k]; const el = document.querySelector(`.ex[data-k="${CSS.escape(k)}"]`);
-  if (!r || !el) return; el.outerHTML = renderEx(r.ex, r.ctx, r.num);
+  if (!r || !el) return;
+  const html = renderEx(r.ex, r.ctx, r.num), grid = el.querySelector('.pic-grid');
+  if (grid) {
+    const box = document.createElement('template'); box.innerHTML = html;
+    const fresh = box.content.firstElementChild, next = fresh?.querySelector('.pic-grid'), src = g => [...g.children].map(c => c.querySelector('img')?.getAttribute('src')).join('\n');
+    if (next && src(grid) === src(next)) { redrawAround(el, fresh, grid, next); return; }
+  }
+  // A menu the student has just opened stays open when the answer to the word before it arrives.
+  const menu = 'popover' in HTMLElement.prototype ? el.querySelector('.gap-menu:popover-open')?.id : '';
+  el.outerHTML = html;
+  if (menu) document.getElementById(menu)?.showPopover();
+}
+/* Draws an exercise anew but never takes its pictures out of the page: a picture that is made again blinks (Safari). */
+function redrawAround(old, fresh, grid, next) {
+  for (const a of [...old.attributes]) if (!fresh.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of fresh.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  if (old !== grid) {
+    const inOld = [...old.childNodes].find(x => x.contains(grid)), nodes = [...fresh.childNodes], at = nodes.findIndex(x => x.contains(next));
+    for (const x of [...old.childNodes]) if (x !== inOld) x.remove();
+    inOld.before(...nodes.slice(0, at)); inOld.after(...nodes.slice(at + 1));
+    redrawAround(inOld, nodes[at], grid, next);
+    return;
+  }
+  [...grid.children].forEach((card, i) => {
+    const now = next.children[i], menu = card.querySelector('.gap-menu');
+    if (menu?.matches(':popover-open') && now.querySelector('.gap-menu') || !card.querySelector('input') && card.isEqualNode(now)) return;
+    card.className = now.className;
+    for (const x of [...card.children]) if (x.tagName !== 'IMG') x.remove();
+    card.append(...[...now.children].filter(x => x.tagName !== 'IMG'));
+  });
 }
 function renderExList(list, ctx, prefix = '') {
   let n = 0;
@@ -975,6 +1013,15 @@ function textTryLocal(ex, A, g, value) {
   else out.partial = true;
   return { ...out, right, gap: g };
 }
+/* A word chosen from a list stands in its field at once, without a colour, while it is being checked.
+   The student may already choose the next one: the words of one exercise are sent one after another. */
+const GTP = {}, GTQ = {};   // key -> { gap: word } on the way; key -> the last of them
+function pickTry(k, g, word) {
+  if (GTP[k]?.[g] != null) return;
+  (GTP[k] ||= {})[g] = word;
+  refreshEx(k);
+  GTQ[k] = (GTQ[k] || Promise.resolve()).then(() => textTry(k, g, word)).finally(() => { if (GTP[k]?.[g] != null) { delete GTP[k][g]; refreshEx(k); } });
+}
 async function textTry(k, g, value) {
   const r = REG[k]; if (!r || dgBusy.has(k) || !norm(value)) return;
   const { ex, ctx } = r;
@@ -992,11 +1039,13 @@ async function textTry(k, g, value) {
       res = textTryLocal(ex, getA(k, ctx), g, value);
     }
     const { right, gap, ...stored } = res;
+    delete GTP[k]?.[g];
     setA(k, ctx, stored);
     const d = DR[k] ||= {};
     if (right === false && T[ex.type].picked) {
+      if (ex.type === 'pic_select') (d.g ||= {})[g] = value;
       GTF[k] = { g, v: value };
-      setTimeout(() => { if (GTF[k]?.g === g && GTF[k]?.v === value) { delete GTF[k]; refreshEx(k); } }, 750);
+      setTimeout(() => { if (GTF[k]?.g === g && GTF[k]?.v === value) { delete GTF[k]; if (ex.type !== 'pic_select' || stored.gaps?.[g]?.shown) refreshEx(k); } }, 750);
     } else if (right === false) {
       // A typed word stays in the field, red, so the student can fix it.
       GTF[k] = { g };
@@ -1173,7 +1222,7 @@ document.addEventListener('pointerup', event => dgEnd(event, false));
 document.addEventListener('pointercancel', event => dgEnd(event, true));
 function afterAnswer(ctx) {
   if (ctx.mode !== 'student') return;
-  const p = $('#lesson-progress'); if (p && typeof lessonProgressHtml === 'function') { p.outerHTML = lessonProgressHtml(); lionMount(); }
+  if (typeof lessonProgressPaint === 'function') lessonProgressPaint();
   if (typeof scoreLoad === 'function') scoreLoad();
 }
 
@@ -1240,7 +1289,7 @@ window.addEventListener('pagehide', () => draftsSave(true));
 function readImage(file, maxSide = 1100) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
-    fr.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, maxSide / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); resolve(c.toDataURL('image/jpeg', .74)); }; img.onerror = reject; img.src = fr.result; };
+    fr.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, maxSide / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); resolve(c.toDataURL('image/jpeg', .74)); }; img.onerror = reject; img.src = fr.result; };
     fr.onerror = reject; fr.readAsDataURL(file);
   });
 }
@@ -1342,7 +1391,13 @@ document.addEventListener('contextmenu', event => { if (sortDrag?.ghost || (sort
 const EXACT = {
   'gap-choice': el => {
     const k = kOf(el), i = Number(el.dataset.gap);
-    if (el.closest('.ex')?.querySelector('.gap-text.is-live')) { el.closest('.gap-menu').hidePopover(); textTry(k, i, el.dataset.word); return; }
+    if (el.closest('.ex')?.querySelector('.gap-text.is-live')) {
+      el.closest('.gap-menu').hidePopover();
+      if (!el.dataset.word) return;
+      // The wrong word that is still in the field, chosen again by mistake, does not cost a try.
+      if (REG[k]?.ex.type !== 'pic_select' || DR[k]?.g?.[i] !== el.dataset.word) pickTry(k, i, el.dataset.word);
+      return;
+    }
     (DR[k].g ||= {})[i] = el.dataset.word;
     el.closest('.gap-menu').hidePopover();
     refreshExerciseControl(k, `[data-gap-trigger="${i}"]`);
@@ -1461,14 +1516,17 @@ function positionGapMenu(menu) {
   const bottom = Math.min((view?.offsetTop ?? 0) + (view?.height ?? innerHeight), navTop) - 8;
   menu.style.maxWidth = `${Math.max(0, right - left)}px`;
   const width = menu.getBoundingClientRect().width;
-  const gap = 6, naturalHeight = menu.scrollHeight + 2;
+  const inPics = !!menu.closest('.pic-slot'), gap = inPics ? 13 : 6, naturalHeight = menu.scrollHeight + 2;
   const below = bottom - Math.max(top, anchor.bottom + gap);
   const above = Math.min(bottom, anchor.top - gap) - top;
   const placeAbove = below < naturalHeight && above > below;
   const height = Math.min(naturalHeight, Math.max(0, placeAbove ? above : below), 312);
   const y = placeAbove ? Math.max(top, Math.min(bottom, anchor.top - gap) - height) : Math.max(top, anchor.bottom + gap);
   menu.style.maxHeight = `${height}px`;
-  menu.style.left = `${Math.max(left, Math.min(anchor.left, right - width))}px`;
+  // Under a picture the list stands in the middle of the field, in a text it starts where the gap starts.
+  menu.parentElement.classList.toggle('menu-above', placeAbove);
+  const from = inPics ? anchor.left + (anchor.width - width) / 2 : anchor.left;
+  menu.style.left = `${Math.max(left, Math.min(from, right - width))}px`;
   menu.style.top = `${y}px`;
   menu.dataset.positioned = '';
 }
